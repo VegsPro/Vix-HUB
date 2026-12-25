@@ -8,8 +8,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class SecretStore(private val prefs: SharedPreferences) {
-    private val alias = "vixhub_api_key"
+class SecretStore(private val prefs: SharedPreferences, private val alias: String = "vixhub_api_key") {
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
