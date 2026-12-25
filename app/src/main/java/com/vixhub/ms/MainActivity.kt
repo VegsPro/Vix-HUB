@@ -1,0 +1,256 @@
+package com.vixhub.ms
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+private val Ink = Color(0xFF101411)
+private val Panel = Color(0xFF191F1B)
+private val Muted = Color(0xFF929C94)
+private val Green = Color(0xFF9BCB83)
+private val Paper = Color(0xFFE9EEE8)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val store = getSharedPreferences("vixhub", MODE_PRIVATE)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(
+                background = Ink, surface = Panel, primary = Green,
+                onBackground = Paper, onSurface = Paper, onPrimary = Ink
+            )) {
+                VixHubApp(store)
+            }
+        }
+    }
+}
+
+private enum class Page(val label: String) {
+    WORKSPACE("Workspace"), AGENTS("Agents"), CHAT("AI chat"), SETTINGS("Settings")
+}
+
+@Composable
+private fun VixHubApp(store: android.content.SharedPreferences) {
+    var page by remember { mutableStateOf(Page.WORKSPACE) }
+    var projects by remember { mutableStateOf(store.getStringSet("projects", emptySet())?.toList() ?: emptyList()) }
+    var showNew by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var provider by remember { mutableStateOf(store.getString("provider", "OpenAI-compatible") ?: "OpenAI-compatible") }
+    var model by remember { mutableStateOf(store.getString("model", "") ?: "") }
+    var endpoint by remember { mutableStateOf(store.getString("endpoint", "https://api.openai.com/v1") ?: "") }
+    var apiKey by remember { mutableStateOf("") }
+    var prompt by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf("Выбери модель в настройках и отправь первое сообщение.") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val keyStore = remember { SecretStore(store) }
+
+    Column(Modifier.fillMaxSize().background(Ink)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("VIXHUB", color = Paper, fontSize = 21.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Text("AI DEVELOPMENT ENVIRONMENT", color = Muted, fontSize = 9.sp, letterSpacing = 1.4.sp)
+            }
+            Text("0.1.0", color = Green, fontSize = 12.sp)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Page.entries.forEach { item ->
+                val selected = page == item
+                Column(
+                    Modifier.weight(1f).clickable { page = item }.background(if (selected) Panel else Color.Transparent, RoundedCornerShape(8.dp)).padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(item.label, color = if (selected) Green else Muted, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                    Spacer(Modifier.height(5.dp))
+                    Box(Modifier.width(20.dp).height(2.dp).background(if (selected) Green else Color.Transparent))
+                }
+            }
+        }
+        when (page) {
+            Page.WORKSPACE -> Workspace(projects, onNew = { showNew = true }, onOpen = { page = Page.CHAT })
+            Page.AGENTS -> AgentsPage()
+            Page.CHAT -> ChatPage(prompt, { prompt = it }, answer, busy, onSend = {
+                if (prompt.isNotBlank() && !busy) {
+                    val message = prompt
+                    prompt = ""
+                    busy = true
+                    scope.launch {
+                        answer = runCatching {
+                            AiGateway.chat(endpoint, model, keyStore.read(), message)
+                        }.getOrElse { "Ошибка запроса: ${it.message ?: "неизвестная ошибка"}" }
+                        busy = false
+                    }
+                }
+            })
+            Page.SETTINGS -> SettingsPage(provider, { provider = it; store.edit().putString("provider", it).apply() },
+                model, { model = it; store.edit().putString("model", it).apply() },
+                endpoint, { endpoint = it; store.edit().putString("endpoint", it).apply() },
+                apiKey, { apiKey = it }, onSaveKey = { keyStore.write(apiKey); apiKey = "" })
+        }
+    }
+
+    if (showNew) {
+        AlertDialog(
+            onDismissRequest = { showNew = false },
+            title = { Text("Новый проект") },
+            text = { OutlinedTextField(newName, { newName = it }, label = { Text("Название проекта") }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newName.trim()
+                    if (name.isNotEmpty()) {
+                        projects = (projects + name).distinct()
+                        store.edit().putStringSet("projects", projects.toSet()).apply()
+                    }
+                    newName = ""; showNew = false
+                }) { Text("Создать") }
+            },
+            dismissButton = { TextButton(onClick = { showNew = false }) { Text("Отмена") } }
+        )
+    }
+}
+
+@Composable
+private fun Workspace(projects: List<String>, onNew: () -> Unit, onOpen: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("ТВОИ ПРОЕКТЫ", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Рабочее пространство", color = Paper, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                Text("Локальные проекты и подключённые репозитории", color = Muted, fontSize = 12.sp)
+            }
+            FilledTonalButton(onClick = onNew) { Icon(Icons.Default.Add, null); Text(" Новый") }
+        }
+        Spacer(Modifier.height(22.dp))
+        if (projects.isEmpty()) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.FolderOpen, null, tint = Green, modifier = Modifier.size(42.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text("Пока нет проектов", color = Paper, fontSize = 17.sp)
+                    Text("Создай проект, чтобы начать работу с агентами.", color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = onNew) { Text("Создать проект") }
+                }
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(projects) { name ->
+                    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).clickable { onOpen() }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Folder, null, tint = Green)
+                        Spacer(Modifier.width(12.dp))
+                        Text(name, Modifier.weight(1f), color = Paper, fontWeight = FontWeight.Medium)
+                        Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentsPage() {
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("КОМАНДА ПРОЕКТА", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(12.dp))
+        Text("Агенты", color = Paper, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+        Text("Каждому проекту будет назначаться собственная команда.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(20.dp))
+        AgentRow("Boss", "Координация задач и распределение работы", "Coordinator")
+        AgentRow("Designer", "Архитектура интерфейсов и UX", "Design")
+        AgentRow("Coder", "Реализация функций и рефакторинг", "Development")
+        AgentRow("Tester", "Проверки, тесты и поиск ошибок", "Quality")
+        Spacer(Modifier.height(12.dp))
+        Text("Настройка ролей, внешности, характера, моделей и прав будет вынесена в редактор команды.", color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun AgentRow(name: String, description: String, role: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).background(Color(0xFF28352B), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Text(name.take(1), color = Green, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Paper, fontWeight = FontWeight.SemiBold)
+            Text(description, color = Muted, fontSize = 11.sp)
+        }
+        Text(role, color = Green, fontSize = 10.sp)
+    }
+    HorizontalDivider(color = Color(0xFF29312B))
+}
+
+@Composable
+private fun ChatPage(prompt: String, onPrompt: (String) -> Unit, answer: String, busy: Boolean, onSend: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("AI SESSION", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(10.dp))
+        Text("Assistant", color = Paper, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+        Text("Прямое подключение к выбранному API-провайдеру", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        Column(Modifier.weight(1f).fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).padding(16.dp)) {
+            Text("VIXHUB AI", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text(answer, color = Paper, fontSize = 14.sp)
+            if (busy) { Spacer(Modifier.height(12.dp)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(prompt, onPrompt, Modifier.weight(1f), placeholder = { Text("Опиши задачу...") }, maxLines = 4)
+            Spacer(Modifier.width(8.dp))
+            IconButton(onClick = onSend, enabled = !busy && prompt.isNotBlank()) {
+                Icon(Icons.Default.Send, null, tint = Green)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(provider: String, onProvider: (String) -> Unit, model: String, onModel: (String) -> Unit,
+                         endpoint: String, onEndpoint: (String) -> Unit, apiKey: String, onApiKey: (String) -> Unit, onSaveKey: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("CONFIGURATION", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(10.dp))
+        Text("Провайдеры моделей", color = Paper, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text("Можно выбрать любой OpenAI-совместимый endpoint или настроить провайдера отдельно.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        Text("Провайдер", color = Muted, fontSize = 12.sp)
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { expanded = true }) { Text(provider); Icon(Icons.Default.ArrowDropDown, null) }
+            DropdownMenu(expanded, { expanded = false }) {
+                listOf("OpenAI", "Anthropic", "Google Gemini", "DeepSeek", "OpenRouter", "Ollama", "OpenAI-compatible").forEach {
+                    DropdownMenuItem(text = { Text(it) }, onClick = { onProvider(it); expanded = false })
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(endpoint, onEndpoint, Modifier.fillMaxWidth(), label = { Text("API base URL") }, singleLine = true)
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(model, onModel, Modifier.fillMaxWidth(), label = { Text("Model ID") }, singleLine = true)
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(apiKey, onApiKey, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onSaveKey, enabled = apiKey.isNotBlank()) { Text("Сохранить ключ безопасно") }
+        Text("Ключ хранится локально в Android Keystore и не попадает в Git.", color = Muted, fontSize = 11.sp)
+    }
+}
