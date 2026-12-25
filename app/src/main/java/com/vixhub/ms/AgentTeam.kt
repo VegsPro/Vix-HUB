@@ -1,0 +1,115 @@
+package com.vixhub.ms
+
+import android.content.SharedPreferences
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class AgentProfile(
+    val id: String, val name: String, val role: String, val description: String,
+    val provider: String = "", val model: String = "", val endpoint: String = "",
+    val instructions: String = "", val enabled: Boolean = true
+)
+
+object AgentTeamStore {
+    private const val KEY = "agent_team_profiles"
+    fun defaults() = listOf(
+        AgentProfile("boss", "Boss", "Coordinator", "Планирует задачу, распределяет работу и проверяет итог.",
+            instructions = "Ты руководитель команды. Составь конкретный план и ожидаемый результат для каждого специалиста."),
+        AgentProfile("designer", "Designer", "Design", "Проектирует UX, UI и архитектуру взаимодействия.",
+            instructions = "Ты UX/UI-архитектор. Предлагай конкретные решения, состояния интерфейса и доступность."),
+        AgentProfile("coder", "Coder", "Development", "Предлагает реализацию и технические решения.",
+            instructions = "Ты ведущий Android/Kotlin разработчик. Учитывай архитектуру и не утверждай, что код изменён, если это только предложение."),
+        AgentProfile("tester", "Tester", "Quality", "Проверяет решения, ищет риски и составляет план тестирования.",
+            instructions = "Ты QA-инженер. Ищи ошибки, граничные случаи, регрессии и проблемы безопасности.")
+    )
+    fun load(prefs: SharedPreferences): List<AgentProfile> {
+        val raw = prefs.getString(KEY, null) ?: return defaults()
+        return runCatching {
+            val a = JSONArray(raw)
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                val d = defaults().firstOrNull { it.id == o.optString("id") }
+                AgentProfile(o.optString("id"), o.optString("name", d?.name ?: "Agent"),
+                    o.optString("role", d?.role ?: "Custom"), o.optString("description", d?.description ?: ""),
+                    o.optString("provider"), o.optString("model"), o.optString("endpoint"),
+                    o.optString("instructions"), o.optBoolean("enabled", true))
+            }.ifEmpty { defaults() }
+        }.getOrDefault(defaults())
+    }
+    fun save(prefs: SharedPreferences, profiles: List<AgentProfile>) {
+        val a = JSONArray()
+        profiles.forEach { p -> a.put(JSONObject().put("id", p.id).put("name", p.name)
+            .put("role", p.role).put("description", p.description).put("provider", p.provider)
+            .put("model", p.model).put("endpoint", p.endpoint).put("instructions", p.instructions)
+            .put("enabled", p.enabled)) }
+        prefs.edit().putString(KEY, a.toString()).apply()
+    }
+}
+
+data class AgentRunEvent(val agent: String, val message: String, val timestamp: Long = System.currentTimeMillis())
+data class AgentRunState(
+    val running: Boolean = false, val project: String = "", val task: String = "",
+    val stage: String = "Ожидание задачи", val events: List<AgentRunEvent> = emptyList(),
+    val result: String = "", val error: String = ""
+)
+
+object AgentTeamRunner {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutableState = MutableStateFlow(AgentRunState())
+    val state: StateFlow<AgentRunState> = mutableState
+    private var activeJob: Job? = null
+
+    @Synchronized
+    fun start(prefs: SharedPreferences, project: String, task: String, profiles: List<AgentProfile>,
+        fallbackProvider: String, fallbackEndpoint: String, fallbackModel: String, fallbackKey: String) {
+        if (task.isBlank()) return
+        activeJob?.cancel()
+        mutableState.value = AgentRunState(running = true, project = project, task = task, stage = "Запуск команды")
+        activeJob = appScope.launch {
+            val events = mutableListOf<AgentRunEvent>()
+            fun log(agent: String, message: String) {
+                events += AgentRunEvent(agent, message)
+                mutableState.value = mutableState.value.copy(events = events.toList(), stage = message)
+            }
+            suspend fun ask(p: AgentProfile, input: String): String {
+                val model = p.model.ifBlank { fallbackModel }
+                require(model.isNotBlank()) { "Укажи модель для ${p.name} или общую модель в настройках." }
+                val key = SecretStore(prefs, "agent_${p.id}_api_key").read().ifBlank { fallbackKey }
+                val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}\n\n$input"
+                return AiGateway.chat(p.provider.ifBlank { fallbackProvider },
+                    p.endpoint.ifBlank { fallbackEndpoint }, model, key, prompt)
+            }
+            try {
+                val boss = profiles.firstOrNull { it.id == "boss" && it.enabled }
+                    ?: error("В команде должен быть включён Boss.")
+                val specialists = profiles.filter { it.enabled && it.id != "boss" }
+                require(specialists.isNotEmpty()) { "Добавь хотя бы одного специалиста." }
+                log(boss.name, "Формирую план задачи…")
+                val plan = ask(boss, "Проект: $project\nЗадача пользователя:\n$task\n\nСоставь план и сформулируй ожидаемый результат для каждого специалиста. Не утверждай, что можешь напрямую менять файлы или запускать тесты.")
+                log(boss.name, "План готов. Передаю работу специалистам.")
+                val outputs = mutableListOf<Pair<AgentProfile, String>>()
+                specialists.forEach { specialist ->
+                    currentCoroutineContext().ensureActive()
+                    log(specialist.name, "Работаю над своей частью…")
+                    val previous = outputs.joinToString("\n\n") { (agent, output) -> "Результат ${agent.name}:\n$output" }
+                    val result = ask(specialist, "Проект: $project\nЗадача:\n$task\n\nПлан Boss:\n$plan\n\nРезультаты коллег:\n$previous\n\nВыполни свою часть. Явно укажи допущения.")
+                    outputs += specialist to result
+                    log(specialist.name, "Результат передан Boss.")
+                }
+                log(boss.name, "Проверяю результаты и собираю общий ответ…")
+                val reports = outputs.joinToString("\n\n") { (agent, output) -> "=== ${agent.name} / ${agent.role} ===\n$output" }
+                val final = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\nСобери итог, решения, риски и следующие шаги. Укажи, что реально не выполнялось: изменение файлов и запуск тестов.")
+                mutableState.value = mutableState.value.copy(running = false, stage = "Команда завершила работу", result = final)
+            } catch (cancelled: CancellationException) {
+                mutableState.value = mutableState.value.copy(running = false, stage = "Задача остановлена")
+                throw cancelled
+            } catch (e: Throwable) {
+                mutableState.value = mutableState.value.copy(running = false, stage = "Ошибка команды", error = e.message ?: e::class.java.simpleName)
+            }
+        }
+    }
+    @Synchronized fun stop() { activeJob?.cancel(); activeJob = null }
+}
