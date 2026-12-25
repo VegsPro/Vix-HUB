@@ -1,0 +1,131 @@
+package com.vixhub.ms
+
+import android.content.SharedPreferences
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val TeamPaper = Color(0xFFE9EEE8)
+private val TeamMuted = Color(0xFF929C94)
+private val TeamGreen = Color(0xFF9BCB83)
+
+@Composable
+fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: String,
+    fallbackEndpoint: String, fallbackModel: String, fallbackKey: String) {
+    var profiles by remember { mutableStateOf(AgentTeamStore.load(prefs)) }
+    var task by remember { mutableStateOf("") }
+    var showSettings by remember { mutableStateOf(false) }
+    val runState by AgentTeamRunner.state.collectAsState()
+
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("PROJECT TEAM", color = TeamMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(6.dp))
+        Text("Команда агентов", color = TeamPaper, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (projectName.isBlank()) "Сначала выбери проект в Workspace" else "Проект: $projectName",
+            color = TeamMuted, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("СОСТАВ КОМАНДЫ", color = TeamMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { showSettings = !showSettings }) {
+                Text(if (showSettings) "Скрыть настройки" else "Настроить роли")
+            }
+        }
+        if (showSettings) {
+            LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 300.dp)) {
+                items(profiles, key = { it.id }) { p ->
+                    var model by remember(p.id, p.model) { mutableStateOf(p.model) }
+                    var provider by remember(p.id, p.provider) { mutableStateOf(p.provider) }
+                    var instructions by remember(p.id, p.instructions) { mutableStateOf(p.instructions) }
+                    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, color = TeamPaper, fontWeight = FontWeight.SemiBold)
+                                Text(p.description, color = TeamMuted, fontSize = 10.sp)
+                            }
+                            Switch(checked = p.enabled, onCheckedChange = { enabled ->
+                                profiles = profiles.map { if (it.id == p.id) it.copy(enabled = enabled) else it }
+                                AgentTeamStore.save(prefs, profiles)
+                            })
+                        }
+                        OutlinedTextField(provider, { provider = it }, Modifier.fillMaxWidth(),
+                            label = { Text("Провайдер (пусто = общий)") }, singleLine = true)
+                        OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(),
+                            label = { Text("Model ID (пусто = общая модель)") }, singleLine = true)
+                        OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth(),
+                            label = { Text("Инструкции роли") }, minLines = 2)
+                        TextButton(onClick = {
+                            profiles = profiles.map { if (it.id == p.id) it.copy(provider = provider.trim(),
+                                model = model.trim(), instructions = instructions) else it }
+                            AgentTeamStore.save(prefs, profiles)
+                        }) { Text("Сохранить роль") }
+                    }
+                    HorizontalDivider(color = Color(0xFF29312B))
+                }
+            }
+        } else {
+            profiles.filter { it.enabled }.forEach { p ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(34.dp).background(Color(0xFF28352B), RoundedCornerShape(9.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Text(p.name.take(1), color = TeamGreen, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, color = TeamPaper, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(p.description, color = TeamMuted, fontSize = 10.sp)
+                    }
+                    Text(p.model.ifBlank { fallbackModel.ifBlank { "Общая модель" } },
+                        color = TeamGreen, fontSize = 9.sp, maxLines = 1)
+                }
+                HorizontalDivider(color = Color(0xFF29312B))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("ЗАДАЧА ДЛЯ BOSS", color = TeamMuted, fontSize = 10.sp)
+        OutlinedTextField(task, { task = it }, Modifier.fillMaxWidth(),
+            placeholder = { Text("Опиши задачу для команды…") }, minLines = 2, maxLines = 4)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                AgentTeamStore.save(prefs, profiles)
+                AgentTeamRunner.start(prefs, projectName, task, profiles, fallbackProvider,
+                    fallbackEndpoint, fallbackModel, fallbackKey)
+            }, enabled = !runState.running && projectName.isNotBlank() && task.isNotBlank()) {
+                Text("Запустить команду")
+            }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = { AgentTeamRunner.stop() }, enabled = runState.running) {
+                Text("Остановить")
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
+        Text(runState.stage, color = TeamGreen, fontSize = 12.sp)
+        if (runState.error.isNotBlank()) Text(runState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
+            items(runState.events) { event ->
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Text(event.agent, color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(event.message, color = TeamMuted, fontSize = 11.sp)
+                }
+            }
+            if (runState.result.isNotBlank()) item {
+                Spacer(Modifier.height(8.dp))
+                Text("ИТОГ BOSS", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(runState.result, color = TeamPaper, fontSize = 12.sp)
+            }
+        }
+        Text("Сейчас команда выполняет многошаговый AI-разбор. Изменение файлов и запуск терминальных тестов пока не подключены.",
+            color = TeamMuted, fontSize = 10.sp)
+    }
+}
