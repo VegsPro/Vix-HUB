@@ -78,10 +78,9 @@ object AiGateway {
         val root = if (baseUrl.isBlank()) "https://generativelanguage.googleapis.com" else baseUrl.trimEnd('/')
         validateEndpoint(root)
         val safeModel = URLEncoder.encode(model, "UTF-8")
-        val safeKey = URLEncoder.encode(apiKey, "UTF-8")
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user")
             .put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
-        val json = execute("$root/v1beta/models/$safeModel:generateContent?key=$safeKey", body)
+        val json = execute("$root/v1beta/models/$safeModel:generateContent", body, mapOf("x-goog-api-key" to apiKey))
         val candidates = json.optJSONArray("candidates") ?: JSONArray()
         val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
         return (0 until parts.length()).mapNotNull { parts.optJSONObject(it)?.optString("text") }
