@@ -94,7 +94,7 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
                     busy = true
                     scope.launch {
                         answer = runCatching {
-                            AiGateway.chat(endpoint, model, keyStore.read(), message)
+                            AiGateway.chat(provider, endpoint, model, keyStore.read(), message)
                         }.getOrElse { "Ошибка запроса: ${it.message ?: "неизвестная ошибка"}" }
                         busy = false
                     }
