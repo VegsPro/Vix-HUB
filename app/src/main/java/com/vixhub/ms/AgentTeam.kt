@@ -13,8 +13,10 @@ data class AgentProfile(
     val instructions: String = "", val enabled: Boolean = true
 )
 
+fun agentKeyAlias(project: String, agentId: String): String = "agent_" + project.replace(Regex("[^A-Za-z0-9_]"), "_").take(40) + "_" + agentId + "_api_key"
+
 object AgentTeamStore {
-    private const val KEY = "agent_team_profiles"
+    private fun key(project: String) = "agent_team_profiles_" + project.replace(Regex("[^A-Za-z0-9_]"), "_").take(48)
     fun defaults() = listOf(
         AgentProfile("boss", "Boss", "Coordinator", "Планирует задачу, распределяет работу и проверяет итог.",
             instructions = "Ты руководитель команды. Составь конкретный план и ожидаемый результат для каждого специалиста."),
@@ -25,8 +27,8 @@ object AgentTeamStore {
         AgentProfile("tester", "Tester", "Quality", "Проверяет решения, ищет риски и составляет план тестирования.",
             instructions = "Ты QA-инженер. Ищи ошибки, граничные случаи, регрессии и проблемы безопасности.")
     )
-    fun load(prefs: SharedPreferences): List<AgentProfile> {
-        val raw = prefs.getString(KEY, null) ?: return defaults()
+    fun load(prefs: SharedPreferences, project: String): List<AgentProfile> {
+        val raw = prefs.getString(key(project), null) ?: return defaults()
         return runCatching {
             val a = JSONArray(raw)
             (0 until a.length()).map { i ->
@@ -39,13 +41,13 @@ object AgentTeamStore {
             }.ifEmpty { defaults() }
         }.getOrDefault(defaults())
     }
-    fun save(prefs: SharedPreferences, profiles: List<AgentProfile>) {
+    fun save(prefs: SharedPreferences, project: String, profiles: List<AgentProfile>) {
         val a = JSONArray()
         profiles.forEach { p -> a.put(JSONObject().put("id", p.id).put("name", p.name)
             .put("role", p.role).put("description", p.description).put("provider", p.provider)
             .put("model", p.model).put("endpoint", p.endpoint).put("instructions", p.instructions)
             .put("enabled", p.enabled)) }
-        prefs.edit().putString(KEY, a.toString()).apply()
+        prefs.edit().putString(key(project), a.toString()).apply()
     }
 }
 
