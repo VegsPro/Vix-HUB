@@ -93,7 +93,7 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
             Page.WORKSPACE -> Workspace(projects, onNew = { showNew = true }, onOpen = { name -> selectedProject = name; page = Page.FILES })
             Page.FILES -> ProjectFilesPage(selectedProject, projectFiles)
             Page.CLOUD -> VixCloudPage(cloudKeyStore)
-            Page.AGENTS -> AgentsPage()
+            Page.AGENTS -> AgentsPage(selectedProject, store, provider, endpoint, model, keyStore.read())
             Page.CHAT -> ChatPage(prompt, { prompt = it }, answer, busy, onSend = {
                 if (prompt.isNotBlank() && !busy) {
                     val message = prompt
