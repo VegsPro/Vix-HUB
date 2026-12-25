@@ -27,10 +27,13 @@ object AiGateway {
         }
 
     private fun validateEndpoint(value: String) {
-        require(value.startsWith("https://") || value.startsWith("http://10.") ||
-            value.startsWith("http://192.168.") || value.startsWith("http://172.") ||
-            value.startsWith("http://127.0.0.1") || value.startsWith("http://localhost")) {
-            "Используй HTTPS или локальный адрес"
+        val uri = runCatching { java.net.URI(value) }.getOrNull()
+        val host = uri?.host.orEmpty()
+        val localHost = host == "localhost" || host == "127.0.0.1" ||
+            host.startsWith("10.") || host.startsWith("192.168.") ||
+            Regex("^172\\.(1[6-9]|2[0-9]|3[01])\\..*").matches(host)
+        require(value.startsWith("https://") || (value.startsWith("http://") && localHost)) {
+            "Используй HTTPS или локальный адрес в частной сети"
         }
     }
 
