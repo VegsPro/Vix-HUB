@@ -3,6 +3,7 @@ package com.vixhub.ms
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -44,7 +45,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Page(val label: String) {
-    WORKSPACE("Workspace"), CLOUD("Vix Cloud"), AGENTS("Agents"), CHAT("AI chat"), SETTINGS("Settings")
+    WORKSPACE("Workspace"), FILES("Files"), CLOUD("Vix Cloud"), AGENTS("Agents"), CHAT("AI chat"), SETTINGS("Settings")
 }
 
 @Composable
@@ -53,6 +54,9 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
     var projects by remember { mutableStateOf(store.getStringSet("projects", emptySet())?.toList() ?: emptyList()) }
     var showNew by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
+    var selectedProject by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val projectFiles = remember { ProjectFileStore(context.filesDir) }
     var provider by remember { mutableStateOf(store.getString("provider", "OpenAI-compatible") ?: "OpenAI-compatible") }
     var model by remember { mutableStateOf(store.getString("model", "") ?: "") }
     var endpoint by remember { mutableStateOf(store.getString("endpoint", "https://api.openai.com/v1") ?: "") }
@@ -86,7 +90,8 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
             }
         }
         when (page) {
-            Page.WORKSPACE -> Workspace(projects, onNew = { showNew = true }, onOpen = { page = Page.CHAT })
+            Page.WORKSPACE -> Workspace(projects, onNew = { showNew = true }, onOpen = { name -> selectedProject = name; page = Page.FILES })
+            Page.FILES -> ProjectFilesPage(selectedProject, projectFiles)
             Page.CLOUD -> VixCloudPage(cloudKeyStore)
             Page.AGENTS -> AgentsPage()
             Page.CHAT -> ChatPage(prompt, { prompt = it }, answer, busy, onSend = {
@@ -130,7 +135,7 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
 }
 
 @Composable
-private fun Workspace(projects: List<String>, onNew: () -> Unit, onOpen: () -> Unit) {
+private fun Workspace(projects: List<String>, onNew: () -> Unit, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("ТВОИ ПРОЕКТЫ", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(18.dp))
@@ -156,7 +161,7 @@ private fun Workspace(projects: List<String>, onNew: () -> Unit, onOpen: () -> U
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(projects) { name ->
-                    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).clickable { onOpen() }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).clickable { onOpen(name) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Folder, null, tint = Green)
                         Spacer(Modifier.width(12.dp))
                         Text(name, Modifier.weight(1f), color = Paper, fontWeight = FontWeight.Medium)
@@ -165,6 +170,94 @@ private fun Workspace(projects: List<String>, onNew: () -> Unit, onOpen: () -> U
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProjectFilesPage(project: String, store: ProjectFileStore) {
+    var directory by remember(project) { mutableStateOf("") }
+    var entries by remember(project, directory) { mutableStateOf(runCatching { store.list(project, directory) }.getOrDefault(emptyList())) }
+    var openPath by remember { mutableStateOf<String?>(null) }
+    var editorText by remember { mutableStateOf("") }
+    var showCreate by remember { mutableStateOf(false) }
+    var newFileName by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    fun refresh() { entries = runCatching { store.list(project, directory) }.getOrDefault(emptyList()) }
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("LOCAL WORKSPACE", color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(project, color = Paper, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (directory.isBlank()) "Корень проекта" else directory, color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
+        if (openPath == null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (directory.isNotBlank()) TextButton(onClick = {
+                    directory = directory.substringBeforeLast('/', "")
+                    refresh()
+                }) { Text("← Назад") }
+                Spacer(Modifier.weight(1f))
+                FilledTonalButton(onClick = { showCreate = true }) { Icon(Icons.Default.Add, null); Text(" Файл") }
+            }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                items(entries, key = { it.relativePath }) { entry ->
+                    Row(Modifier.fillMaxWidth().clickable {
+                        if (entry.directory) {
+                            directory = entry.relativePath
+                            refresh()
+                        } else {
+                            openPath = entry.relativePath
+                            editorText = runCatching { store.read(project, entry.relativePath) }
+                                .getOrElse { status = it.message ?: "Не удалось открыть"; "" }
+                        }
+                    }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (entry.directory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
+                            null, tint = if (entry.directory) Green else Muted)
+                        Spacer(Modifier.width(12.dp))
+                        Text(entry.name, Modifier.weight(1f), color = Paper, fontSize = 13.sp)
+                        if (!entry.directory) Text("${entry.size} B", color = Muted, fontSize = 10.sp)
+                    }
+                    HorizontalDivider(color = Color(0xFF29312B))
+                }
+                if (entries.isEmpty()) item { Text("Папка пуста. Создай первый файл.", color = Muted, modifier = Modifier.padding(12.dp)) }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { openPath = null; status = ""; refresh() }) { Text("← Файлы") }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = {
+                    runCatching { store.write(project, openPath!!, editorText) }
+                        .onSuccess { status = "Сохранено" }
+                        .onFailure { status = "Ошибка: ${it.message}" }
+                    refresh()
+                }) { Icon(Icons.Default.Save, null); Text(" Сохранить") }
+            }
+            Text(openPath!!, color = Green, fontSize = 11.sp)
+            OutlinedTextField(editorText, { editorText = it }, Modifier.fillMaxWidth().weight(1f),
+                placeholder = { Text("Содержимое файла...") }, textStyle = androidx.compose.ui.text.TextStyle(
+                    color = Paper, fontSize = 13.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                ), minLines = 12)
+            Text(status, color = Muted, fontSize = 11.sp)
+        }
+    }
+    if (showCreate) {
+        AlertDialog(
+            onDismissRequest = { showCreate = false },
+            title = { Text("Новый файл") },
+            text = { OutlinedTextField(newFileName, { newFileName = it }, label = { Text("Имя файла") }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newFileName.trim()
+                    if (name.isNotBlank() && !name.contains('/')) {
+                        val path = if (directory.isBlank()) name else "${directory.trimEnd('/')}/$name"
+                        runCatching { store.write(project, path, "") }
+                            .onSuccess { status = "Файл создан"; refresh() }
+                            .onFailure { status = "Ошибка: ${it.message}" }
+                    }
+                    newFileName = ""; showCreate = false
+                }) { Text("Создать") }
+            },
+            dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Отмена") } }
+        )
     }
 }
 
