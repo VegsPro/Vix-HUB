@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 private val TeamPaper = Color(0xFFE9EEE8)
 private val TeamMuted = Color(0xFF929C94)
@@ -22,7 +23,7 @@ private val TeamGreen = Color(0xFF9BCB83)
 @Composable
 fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: String,
     fallbackEndpoint: String, fallbackModel: String, fallbackKey: String) {
-    var profiles by remember { mutableStateOf(AgentTeamStore.load(prefs)) }
+    var profiles by remember { mutableStateOf(AgentTeamStore.load(prefs, projectName)) }
     var task by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     val runState by AgentTeamRunner.state.collectAsState()
@@ -46,6 +47,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: 
                     var model by remember(p.id, p.model) { mutableStateOf(p.model) }
                     var provider by remember(p.id, p.provider) { mutableStateOf(p.provider) }
                     var instructions by remember(p.id, p.instructions) { mutableStateOf(p.instructions) }
+                    var apiKey by remember(p.id) { mutableStateOf(SecretStore(prefs, agentKeyAlias(projectName, p.id)).read()) }
                     Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -54,7 +56,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: 
                             }
                             Switch(checked = p.enabled, onCheckedChange = { enabled ->
                                 profiles = profiles.map { if (it.id == p.id) it.copy(enabled = enabled) else it }
-                                AgentTeamStore.save(prefs, profiles)
+                                AgentTeamStore.save(prefs, projectName, profiles)
                             })
                         }
                         OutlinedTextField(provider, { provider = it }, Modifier.fillMaxWidth(),
@@ -63,10 +65,14 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: 
                             label = { Text("Model ID (пусто = общая модель)") }, singleLine = true)
                         OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth(),
                             label = { Text("Инструкции роли") }, minLines = 2)
+                        OutlinedTextField(apiKey, { apiKey = it }, Modifier.fillMaxWidth(),
+                            label = { Text("API key агента (пусто = общий ключ)") }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation())
                         TextButton(onClick = {
                             profiles = profiles.map { if (it.id == p.id) it.copy(provider = provider.trim(),
                                 model = model.trim(), instructions = instructions) else it }
-                            AgentTeamStore.save(prefs, profiles)
+                            AgentTeamStore.save(prefs, projectName, profiles)
+                            SecretStore(prefs, agentKeyAlias(projectName, p.id)).write(apiKey.trim())
                         }) { Text("Сохранить роль") }
                     }
                     HorizontalDivider(color = Color(0xFF29312B))
