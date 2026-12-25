@@ -103,7 +103,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: 
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
-                AgentTeamStore.save(prefs, profiles)
+                AgentTeamStore.save(prefs, projectName, profiles)
                 AgentTeamRunner.start(prefs, projectName, task, profiles, fallbackProvider,
                     fallbackEndpoint, fallbackModel, fallbackKey)
             }, enabled = !runState.running && projectName.isNotBlank() && task.isNotBlank()) {
