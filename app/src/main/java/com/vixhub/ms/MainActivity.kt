@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Page(val label: String) {
-    WORKSPACE("Workspace"), AGENTS("Agents"), CHAT("AI chat"), SETTINGS("Settings")
+    WORKSPACE("Workspace"), CLOUD("Vix Cloud"), AGENTS("Agents"), CHAT("AI chat"), SETTINGS("Settings")
 }
 
 @Composable
@@ -62,6 +62,7 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val keyStore = remember { SecretStore(store) }
+    val cloudKeyStore = remember { SecretStore(store, "vixhub_cloud_token") }
 
     Column(Modifier.fillMaxSize().background(Ink)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -86,6 +87,7 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
         }
         when (page) {
             Page.WORKSPACE -> Workspace(projects, onNew = { showNew = true }, onOpen = { page = Page.CHAT })
+            Page.CLOUD -> VixCloudPage(cloudKeyStore)
             Page.AGENTS -> AgentsPage()
             Page.CHAT -> ChatPage(prompt, { prompt = it }, answer, busy, onSend = {
                 if (prompt.isNotBlank() && !busy) {
@@ -163,6 +165,95 @@ private fun Workspace(projects: List<String>, onNew: () -> Unit, onOpen: () -> U
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VixCloudPage(tokenStore: SecretStore) {
+    var token by remember { mutableStateOf(tokenStore.read()) }
+    var tokenInput by remember { mutableStateOf("") }
+    var baseUrl by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Нажми «Подключиться», чтобы проверить Vix API.") }
+    var groups by remember { mutableStateOf(emptyList<VixCloudClient.Group>()) }
+    var files by remember { mutableStateOf(emptyList<VixCloudClient.RemoteFile>()) }
+    var selectedFolder by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("VIX STORAGE", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("Vix Cloud", color = Paper, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+        Text("Подключение к существующему файловому API Vix", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(14.dp))
+        OutlinedTextField(tokenInput, { tokenInput = it }, Modifier.fillMaxWidth(),
+            label = { Text("Токен доступа к Vix API") }, singleLine = true)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                if (tokenInput.isNotBlank()) {
+                    token = tokenInput.trim()
+                    tokenStore.write(token)
+                    tokenInput = ""
+                }
+                loading = true
+                status = "Подключение..."
+                scope.launch {
+                    runCatching {
+                        baseUrl = VixCloudClient.resolveBaseUrl()
+                        val health = VixCloudClient.health(baseUrl)
+                        groups = VixCloudClient.groups(baseUrl, token)
+                        "API доступен: $health. Папок: ${groups.size}"
+                    }.onSuccess { status = it }.onFailure { status = "Ошибка: ${it.message}" }
+                    loading = false
+                }
+            }, enabled = !loading) { Text(if (loading) "Подключение..." else "Подключиться") }
+            Spacer(Modifier.width(10.dp))
+            Text(if (token.isBlank()) "Токен не задан" else "Токен сохранён", color = Muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(status, color = if (status.startsWith("Ошибка")) Color(0xFFE59B8D) else Muted, fontSize = 12.sp)
+        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Color(0xFF29312B))
+        Text(if (selectedFolder.isBlank()) "ПАПКИ" else "ФАЙЛЫ / $selectedFolder",
+            color = Muted, fontSize = 10.sp, letterSpacing = 1.2.sp)
+        Spacer(Modifier.height(6.dp))
+        if (selectedFolder.isNotBlank()) {
+            TextButton(onClick = { selectedFolder = ""; files = emptyList() }) { Text("← Все папки") }
+        }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (selectedFolder.isBlank()) {
+                items(groups, key = { it.name }) { group ->
+                    Row(Modifier.fillMaxWidth().clickable {
+                        selectedFolder = group.name
+                        loading = true
+                        scope.launch {
+                            runCatching { VixCloudClient.files(baseUrl, token, group.name) }
+                                .onSuccess { files = it; status = "Файлов: ${it.size}" }
+                                .onFailure { status = "Ошибка: ${it.message}" }
+                            loading = false
+                        }
+                    }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Folder, null, tint = Green)
+                        Spacer(Modifier.width(12.dp))
+                        Text(group.name, Modifier.weight(1f), color = Paper)
+                        if (group.protected) Icon(Icons.Default.Lock, null, tint = Muted, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                    }
+                    HorizontalDivider(color = Color(0xFF29312B))
+                }
+            } else {
+                items(files, key = { it.name }) { file ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.InsertDriveFile, null, tint = Green)
+                        Spacer(Modifier.width(12.dp))
+                        Text(file.name, Modifier.weight(1f), color = Paper, fontSize = 13.sp)
+                        Text(file.size?.let { "${it} B" } ?: "", color = Muted, fontSize = 10.sp)
+                    }
+                    HorizontalDivider(color = Color(0xFF29312B))
+                }
+            }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text("Доступ к защищённым папкам зависит от токена и прав на сервере. Секрет хранится локально в Android Keystore.",
+            color = Muted, fontSize = 10.sp)
     }
 }
 
