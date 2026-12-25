@@ -107,7 +107,23 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
                     }
                 }
             })
-            Page.SETTINGS -> SettingsPage(provider, { provider = it; store.edit().putString("provider", it).apply() },
+            Page.SETTINGS -> SettingsPage(provider, {
+                provider = it
+                store.edit().putString("provider", it).apply()
+                val defaultEndpoint = when (it) {
+                    "OpenAI" -> "https://api.openai.com/v1"
+                    "Anthropic" -> "https://api.anthropic.com"
+                    "Google Gemini" -> "https://generativelanguage.googleapis.com"
+                    "DeepSeek" -> "https://api.deepseek.com/v1"
+                    "OpenRouter" -> "https://openrouter.ai/api/v1"
+                    "Ollama" -> "http://127.0.0.1:11434/v1"
+                    else -> endpoint
+                }
+                if (it != "OpenAI-compatible") {
+                    endpoint = defaultEndpoint
+                    store.edit().putString("endpoint", defaultEndpoint).apply()
+                }
+            },
                 model, { model = it; store.edit().putString("model", it).apply() },
                 endpoint, { endpoint = it; store.edit().putString("endpoint", it).apply() },
                 apiKey, { apiKey = it }, onSaveKey = { keyStore.write(apiKey); apiKey = "" })
