@@ -57,4 +57,19 @@ class AgentTeamCheckpointStoreTest {
         AgentTeamCheckpointStore.clear(root, "demo")
         assertNull(AgentTeamCheckpointStore.load(root, "demo", "first task"))
     }
+    @Test
+    fun atomicallyReplacesAnOlderCheckpoint() {
+        val root = Files.createTempDirectory("vixhub-checkpoint-replace").toFile()
+        val first = AgentTeamCheckpoint(project = "demo", task = "task", runId = "run-1", plan = "first")
+        val second = first.copy(plan = "second", completedSpecialistIds = listOf("coder"))
+
+        AgentTeamCheckpointStore.save(root, first)
+        AgentTeamCheckpointStore.save(root, second)
+
+        val restored = AgentTeamCheckpointStore.load(root, "demo", "task")
+        assertNotNull(restored)
+        assertEquals("second", restored!!.plan)
+        assertEquals(listOf("coder"), restored.completedSpecialistIds)
+    }
+
 }
