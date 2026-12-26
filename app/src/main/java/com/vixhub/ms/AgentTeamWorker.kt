@@ -99,13 +99,14 @@ class AgentTeamWorker(
             val endpoint = prefs.getString("endpoint", "") ?: ""
             val model = prefs.getString("model", "") ?: ""
             val apiKey = SecretStore(prefs).read()
-            val checkpoint = AgentTeamCheckpointStore.load(applicationContext.filesDir, project, task)
+            val checkpoint = AgentTeamCheckpointStore.load(applicationContext.filesDir, project, task, id.toString())
 
             val runId = AgentTeamRunner.start(
                 prefs, project, fileStore, task, profiles,
                 provider, endpoint, model, apiKey,
                 checkpointRoot = applicationContext.filesDir,
-                resumeCheckpoint = checkpoint
+                resumeCheckpoint = checkpoint,
+                workId = id.toString()
             )
             activeRunId = runId
             if (runId.isBlank()) {
