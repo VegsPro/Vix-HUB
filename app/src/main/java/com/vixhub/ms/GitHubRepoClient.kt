@@ -128,7 +128,8 @@ object GitHubRepoClient {
         path: String,
         content: String,
         token: String,
-        message: String
+        message: String,
+        expectedSha: String? = null
     ): String {
         require(token.isNotBlank()) { "Для записи в GitHub нужен Personal Access Token" }
         require(branch.isNotBlank()) { "Укажи ветку репозитория" }
@@ -138,13 +139,20 @@ object GitHubRepoClient {
         val encodedPath = path.split('/').joinToString("/") { enc(it) }
         val url = "https://api.github.com/repos/$repo/contents/$encodedPath"
         val existing = runCatching { request("$url?ref=${enc(branch)}", token) }.getOrNull()
+        val actualSha = existing?.optString("sha")?.takeIf { it.isNotBlank() }
+        if (expectedSha == null && actualSha != null) {
+            error("Файл уже существует в GitHub, но его версия не была синхронизирована: $path. Сначала загрузи репозиторий.")
+        }
+        if (expectedSha != null && actualSha != expectedSha) {
+            error("Файл изменился в GitHub после синхронизации: $path. Синхронизируй репозиторий заново.")
+        }
         val payload = JSONObject()
             .put("message", message.take(200))
             .put("content", Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
             .put("branch", branch)
-        existing?.optString("sha")?.takeIf { it.isNotBlank() }?.let { payload.put("sha", it) }
+        expectedSha?.let { payload.put("sha", it) }
         val result = request(url, token, "PUT", payload)
-        return result.optJSONObject("commit")?.optString("sha").orEmpty()
+        return result.optJSONObject("content")?.optString("sha").orEmpty()
     }
 
     fun isTextCandidate(path: String): Boolean {
