@@ -56,8 +56,16 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var newAgentName by remember { mutableStateOf("") }
     var newAgentRole by remember { mutableStateOf("") }
     var newAgentInstructions by remember { mutableStateOf("") }
+    val context = LocalContext.current
     val runStates by AgentTeamRunner.states.collectAsState()
     val visibleRunState = runStates[projectName] ?: AgentRunState(project = projectName)
+    val workInfos by AgentTeamWorkManager.observe(context, projectName).collectAsState(initial = emptyList())
+    val backgroundWorkActive = workInfos.any {
+        it.state == androidx.work.WorkInfo.State.ENQUEUED ||
+            it.state == androidx.work.WorkInfo.State.RUNNING ||
+            it.state == androidx.work.WorkInfo.State.BLOCKED
+    }
+    val taskIsRunning = visibleRunState.running || backgroundWorkActive
     var acceptedHunks by remember(visibleRunState.runId, visibleRunState.pendingChanges) {
         mutableStateOf<Map<String, Set<Int>>>(
             visibleRunState.pendingChanges.associate { change ->
@@ -84,7 +92,6 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var terminalError by remember(projectName) { mutableStateOf("") }
     var showTerminalConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     var backgroundStatus by remember(projectName) { mutableStateOf("") }
     var pendingTaskForPermission by remember(projectName) { mutableStateOf("") }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -265,12 +272,12 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                         .onSuccess { backgroundStatus = "Задача поставлена в очередь фонового выполнения." }
                         .onFailure { backgroundStatus = "Не удалось запустить: " + (it.message ?: "ошибка") }
                 }
-            }, enabled = !visibleRunState.running && projectName.isNotBlank() &&
+            }, enabled = !taskIsRunning && projectName.isNotBlank() &&
                 task.isNotBlank() && task.toByteArray(Charsets.UTF_8).size <= 8 * 1024) {
                 Text("Запустить команду")
             }
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { AgentTeamWorkManager.cancel(context, projectName) }, enabled = visibleRunState.running) {
+            OutlinedButton(onClick = { AgentTeamWorkManager.cancel(context, projectName) }, enabled = taskIsRunning) {
                 Text("Остановить")
             }
         }
@@ -440,7 +447,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             Text(terminalOutput, color = TeamPaper, fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
         }
         Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
-        Text(visibleRunState.stage, color = TeamGreen, fontSize = 12.sp)
+        Text(if (backgroundWorkActive && !visibleRunState.running) "Фоновая задача сохранена и ожидает запуска или восстановления." else visibleRunState.stage, color = TeamGreen, fontSize = 12.sp)
         if (visibleRunState.error.isNotBlank()) Text(visibleRunState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
             items(visibleRunState.events) { event ->
