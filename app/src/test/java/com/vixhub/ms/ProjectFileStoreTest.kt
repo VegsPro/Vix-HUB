@@ -158,4 +158,15 @@ class ProjectFileStoreTest {
             root.deleteRecursively()
         }
     }
+    @Test
+    fun identifiesSecretAndSigningPaths() {
+        assertEquals(true, ProjectFileStore.isSensitivePath(".env"))
+        assertEquals(true, ProjectFileStore.isSensitivePath(".env.production"))
+        assertEquals(true, ProjectFileStore.isSensitivePath("secrets/service.json"))
+        assertEquals(true, ProjectFileStore.isSensitivePath("app/local.properties"))
+        assertEquals(true, ProjectFileStore.isSensitivePath("keys/release.p12"))
+        assertEquals(false, ProjectFileStore.isSensitivePath("src/Main.kt"))
+        assertEquals(false, ProjectFileStore.isSensitivePath("README.md"))
+    }
+
 }
