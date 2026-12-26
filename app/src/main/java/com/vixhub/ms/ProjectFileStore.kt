@@ -36,6 +36,8 @@ class ProjectFileStore(private val filesDir: File) {
             }
     }
 
+    fun exists(project: String, relative: String): Boolean = safeChild(project, relative).isFile
+
     fun read(project: String, relative: String): String {
         val file = safeChild(project, relative)
         require(file.isFile) { "Файл не найден" }
