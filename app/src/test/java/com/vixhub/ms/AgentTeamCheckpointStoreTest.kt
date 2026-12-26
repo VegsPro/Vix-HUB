@@ -14,6 +14,7 @@ class AgentTeamCheckpointStoreTest {
             project = "demo-project",
             task = "Add a settings screen",
             runId = "run-123",
+            workId = "work-123",
             plan = "Boss plan",
             outputs = listOf(AgentCheckpointOutput("coder", "Coder output")),
             completedSpecialistIds = listOf("designer", "coder"),
@@ -36,6 +37,7 @@ class AgentTeamCheckpointStoreTest {
         assertEquals(checkpoint.project, restored!!.project)
         assertEquals(checkpoint.task, restored.task)
         assertEquals(checkpoint.runId, restored.runId)
+        assertEquals(checkpoint.workId, restored.workId)
         assertEquals(checkpoint.plan, restored.plan)
         assertEquals(checkpoint.outputs, restored.outputs)
         assertEquals(checkpoint.completedSpecialistIds, restored.completedSpecialistIds)
@@ -53,6 +55,7 @@ class AgentTeamCheckpointStoreTest {
 
         assertNull(AgentTeamCheckpointStore.load(root, "demo", "different task"))
         assertNotNull(AgentTeamCheckpointStore.load(root, "demo", "first task"))
+        assertNull(AgentTeamCheckpointStore.load(root, "demo", "first task", "another-work-id"))
 
         AgentTeamCheckpointStore.clear(root, "demo")
         assertNull(AgentTeamCheckpointStore.load(root, "demo", "first task"))
@@ -60,7 +63,7 @@ class AgentTeamCheckpointStoreTest {
     @Test
     fun atomicallyReplacesAnOlderCheckpoint() {
         val root = Files.createTempDirectory("vixhub-checkpoint-replace").toFile()
-        val first = AgentTeamCheckpoint(project = "demo", task = "task", runId = "run-1", plan = "first")
+        val first = AgentTeamCheckpoint(project = "demo", task = "task", runId = "run-1", workId = "work-1", plan = "first")
         val second = first.copy(plan = "second", completedSpecialistIds = listOf("coder"))
 
         AgentTeamCheckpointStore.save(root, first)
