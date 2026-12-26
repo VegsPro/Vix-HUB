@@ -105,6 +105,13 @@ class ProjectFileStore(private val filesDir: File) {
         return file.readText(Charsets.UTF_8)
     }
 
+    fun readBytes(project: String, relative: String): ByteArray {
+        val file = safeChild(project, relative)
+        require(file.isFile) { "Файл не найден" }
+        require(file.length() <= 12L * 1024 * 1024) { "Файл больше 12 МБ, предпросмотр ограничен" }
+        return file.readBytes()
+    }
+
     fun write(project: String, relative: String, content: String) {
         val file = safeChild(project, relative)
         require(file.name.isNotBlank() && file.name != "." && file.name != "..") { "Некорректное имя файла" }
