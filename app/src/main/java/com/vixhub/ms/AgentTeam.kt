@@ -274,6 +274,7 @@ object AgentTeamRunner {
 
     @Synchronized
     fun markQueued(project: String, task: String, workId: String) {
+        activeJobs.remove(project)?.cancel()
         update(project, AgentRunState(
             running = true,
             project = project,
