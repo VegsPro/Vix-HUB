@@ -109,6 +109,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var terminalError by remember(projectName) { mutableStateOf("") }
     var showTerminalConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var backgroundStatus by remember(projectName) { mutableStateOf("") }
     var pendingTaskForPermission by remember(projectName) { mutableStateOf("") }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -209,6 +210,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             label = { Text("Что команде важно помнить") }, minLines = 2, maxLines = 3)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 AgentMemoryStore.add(prefs, projectName, "note", memoryTitle, memoryContent)
                 memoryTitle = ""; memoryContent = ""
                 memoryEntries = AgentMemoryStore.load(prefs, projectName)
@@ -340,6 +342,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 applyStatus = ""
                 AgentTeamStore.save(prefs, projectName, profiles)
                 if (Build.VERSION.SDK_INT >= 33 &&
@@ -356,7 +359,10 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 Text("Запустить команду")
             }
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { AgentTeamWorkManager.cancel(context, projectName) }, enabled = taskIsRunning) {
+            OutlinedButton(onClick = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                AgentTeamWorkManager.cancel(context, projectName)
+            }, enabled = taskIsRunning) {
                 Text("Остановить")
             }
         }
@@ -421,6 +427,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 HorizontalDivider(color = Color(0xFF29312B))
             }
             Button(onClick = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 val result = runCatching {
                     val approved = visibleRunState.pendingChanges.mapNotNull { change ->
                         val ids = acceptedHunks[change.path].orEmpty()
