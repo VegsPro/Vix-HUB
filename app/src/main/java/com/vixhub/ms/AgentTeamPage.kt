@@ -325,7 +325,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 showTerminalConfirm = false; terminalBusy = true; terminalOutput = ""; terminalError = ""
                 scope.launch {
                     runCatching { SafeTerminal(fileStore).execute(projectName, terminalCommand) }
-                        .onSuccess { result -> terminalOutput = "$ " + result.command + "\n" + result.output + if (result.exitCode >= 0) "\n[exit  + result.exitCode + "]" else "" }
+                        .onSuccess { result -> terminalOutput = "$ " + result.command + "\n" + result.output + if (result.exitCode >= 0) "\n[exit " + result.exitCode + "]" else "" }
                         .onFailure { terminalError = "Ошибка запуска: " + (it.message ?: "неизвестная ошибка") }
                     terminalBusy = false
                 }
