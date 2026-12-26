@@ -57,7 +57,7 @@ data class AgentRunState(
     val running: Boolean = false, val project: String = "", val task: String = "",
     val stage: String = "Ожидание задачи", val events: List<AgentRunEvent> = emptyList(),
     val result: String = "", val error: String = "",
-    val pendingChanges: List<AgentFileChange> = emptyList()
+    val pendingChanges: List<AgentFileChange> = emptyList(), val runId: String = ""
 )
 
 object AgentTeamRunner {
@@ -66,6 +66,7 @@ object AgentTeamRunner {
     val states: StateFlow<Map<String, AgentRunState>> = mutableStates
     private val activeJobs = mutableMapOf<String, Job>()
 
+    @Synchronized
     private fun update(project: String, state: AgentRunState) {
         mutableStates.value = mutableStates.value + (project to state)
     }
@@ -75,13 +76,14 @@ object AgentTeamRunner {
         fallbackProvider: String, fallbackEndpoint: String, fallbackModel: String, fallbackKey: String) {
         if (task.isBlank()) return
         activeJobs[project]?.cancel()
-        update(project, AgentRunState(running = true, project = project, task = task, stage = "Запуск команды"))
+        val runId = java.util.UUID.randomUUID().toString()
+        update(project, AgentRunState(running = true, project = project, task = task, stage = "Запуск команды", runId = runId))
         activeJobs[project] = appScope.launch {
             val events = mutableListOf<AgentRunEvent>()
             fun log(agent: String, message: String) {
                 events += AgentRunEvent(agent, message)
-                val current = mutableStates.value[project] ?: AgentRunState(project = project)
-                update(project, current.copy(events = events.toList(), stage = message))
+                val current = mutableStates.value[project] ?: return
+                if (current.runId == runId) update(project, current.copy(events = events.toList(), stage = message))
             }
             suspend fun ask(p: AgentProfile, input: String): String {
                 val model = p.model.ifBlank { fallbackModel }
@@ -118,15 +120,15 @@ object AgentTeamRunner {
                 log(boss.name, "Проверяю результаты и собираю общий ответ…")
                 val reports = outputs.joinToString("\n\n") { (agent, output) -> "=== ${agent.name} / ${agent.role} ===\n$output" }
                 val final = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\nСобери итог, решения, риски и следующие шаги. Отдельно укажи, что файлы только предложены и ещё не применены, а запуск тестов не выполнялся.")
-                val current = mutableStates.value[project] ?: AgentRunState(project = project)
-                update(project, current.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges))
+                val current = mutableStates.value[project]
+                if (current?.runId == runId) update(project, current.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges))
             } catch (cancelled: CancellationException) {
-                val current = mutableStates.value[project] ?: AgentRunState(project = project)
-                update(project, current.copy(running = false, stage = "Задача остановлена"))
+                val current = mutableStates.value[project]
+                if (current?.runId == runId) update(project, current.copy(running = false, stage = "Задача остановлена"))
                 throw cancelled
             } catch (e: Throwable) {
-                val current = mutableStates.value[project] ?: AgentRunState(project = project)
-                update(project, current.copy(running = false, stage = "Ошибка команды", error = e.message ?: e::class.java.simpleName))
+                val current = mutableStates.value[project]
+                if (current?.runId == runId) update(project, current.copy(running = false, stage = "Ошибка команды", error = e.message ?: e::class.java.simpleName))
             } finally {
                 val currentJob = currentCoroutineContext()[Job]
                 synchronized(this@AgentTeamRunner) {
