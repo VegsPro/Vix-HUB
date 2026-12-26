@@ -1,37 +1,51 @@
 # VixHub
 
-VixHub is an Android AI development workspace built around local projects, pluggable model providers, and project-scoped agent teams.
+VixHub is an Android AI development workspace built around local projects, configurable model providers, and isolated project agent teams.
 
-## Current foundation (0.1.0)
+## Current implementation
 
 - Android application ID: `com.vixhub.ms`
 - Kotlin + Jetpack Compose
-- Workspace shell, local project list, agent-team overview, AI chat and provider settings
-- OpenAI-compatible chat-completions transport
-- API key encryption using Android Keystore
-- GitHub Actions builds debug and release APKs and uploads them as workflow artifacts
+- Local project workspaces with a file browser and editor
+- Encrypted API credentials using Android Keystore
+- OpenAI-compatible, Anthropic Messages and Google Gemini request adapters
+- Per-project agent teams with Boss, Designer, Coder, Tester and custom specialists
+- Per-agent provider, model ID, endpoint, instructions and encrypted API key
+- Independent agent run state per project; stopping one project does not stop another
+- Coder can return structured file proposals; changes are previewed and written only after explicit user approval
+- In-flight AI network requests are cancelled when a run is stopped
+- Vix Cloud API adapter without embedded server credentials
 
-## Build
+## Build status
 
-Requires JDK 17, Android SDK 35 and Gradle 8.9.
+APK builds and publishing are intentionally paused while core functionality is being implemented. Do not publish an APK until the planned feature set is complete and verified.
 
-```bash
-gradle assembleDebug
-```
+The Android workflow is retained but currently disabled. Re-enable it only after implementation and verification are complete.
 
-The generated APK is at `app/build/outputs/apk/debug/app-debug.apk`.
+## Build requirements
+
+- JDK 17
+- Android SDK 35
+- Gradle 8.9
+
+When builds are re-enabled, the debug APK output path is:
+
+`app/build/outputs/apk/debug/app-debug.apk`
 
 ## Security
 
-Never commit API keys, access tokens, signing keys, keystore files, or passwords. Release signing will be configured through GitHub Actions secrets in a later step. The current release APK is unsigned.
+- Never commit API keys, access tokens, signing keys, keystore files or passwords.
+- Provider credentials are stored with Android Keystore-backed encryption.
+- Agent-generated paths are restricted to relative project paths and checked again by the local file store.
+- Proposed edits are not applied automatically.
 
-## Roadmap
+## Remaining roadmap
 
-1. Bring back the Vix file manager and connect it to the Vix API without shipping embedded credentials.
-2. Persistent project workspaces, file tree, editor and terminal.
-3. Provider adapters for OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and Ollama.
-4. Project-scoped multi-agent orchestration (Boss, Designer, Coder, Tester).
-5. Tool permissions, autonomy levels, approvals and background task lifecycle.
+1. GitHub repository connection, branch browsing, sync and reviewed commits.
+2. Safe terminal execution with per-command permissions and visible output.
+3. Full diff viewer, per-file accept/reject and rollback for proposed changes.
+4. Streaming model responses and improved provider/model discovery.
+5. Durable background task lifecycle and notifications.
 6. Local, Vix Cloud and self-hosted execution backends.
-7. Agent appearance and personality editor.
-8. Tests, signed release pipeline and release publishing.
+7. Agent appearance/personality editor.
+8. Automated tests, security review and only then APK publishing.
