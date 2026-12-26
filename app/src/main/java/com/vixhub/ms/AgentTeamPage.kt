@@ -273,8 +273,8 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             }
         }
         if (showSettings) {
-            LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 300.dp)) {
-                items(profiles, key = { it.id }) { p ->
+            Column(Modifier.fillMaxWidth()) {
+                profiles.forEach { p ->
                     var model by remember(projectName, p.id, p.model) { mutableStateOf(p.model) }
                     var provider by remember(projectName, p.id, p.provider) { mutableStateOf(p.provider) }
                     var instructions by remember(projectName, p.id, p.instructions) { mutableStateOf(p.instructions) }
@@ -554,9 +554,11 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             profiles.filter { it.enabled }.forEach { profile ->
                 val agentEvents = visibleRunState.events.filter { it.agent == profile.name }
                 val isStreaming = visibleRunState.streamingAgent == profile.name && visibleRunState.streamingText.isNotBlank()
-                val isActive = isStreaming || (visibleRunState.running && agentEvents.lastOrNull()?.message?.let {
-                    it.contains("…") || it.contains("Работаю") || it.contains("Проверяю") || it.contains("доработ")
-                } == true)
+                val lastAgentEvent = agentEvents.lastOrNull()
+                val isFailed = lastAgentEvent?.message?.startsWith("Ошибка") == true
+                val isTimeout = isFailed && lastAgentEvent?.message?.contains("timeout", ignoreCase = true) == true
+                val isActive = isStreaming || (visibleRunState.running &&
+                    visibleRunState.events.lastOrNull()?.agent == profile.name)
                 Column(
                     Modifier.fillMaxWidth().background(TeamGlass, RoundedCornerShape(10.dp))
                         .padding(horizontal = 11.dp, vertical = 9.dp)
@@ -568,8 +570,18 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                             Text(profile.name, color = TeamPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(profile.role, color = TeamMuted, fontSize = 9.sp)
                         }
-                        Text(if (isStreaming) "ОТВЕЧАЕТ" else if (isActive) "В РАБОТЕ" else if (agentEvents.isNotEmpty()) "ЭТАП ЗАВЕРШЁН" else "ОЖИДАНИЕ",
-                            color = if (isActive) TeamGreen else TeamMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            when {
+                                isTimeout -> "ТАЙМАУТ"
+                                isFailed -> "ОШИБКА"
+                                isStreaming -> "ОТВЕЧАЕТ"
+                                isActive -> "В РАБОТЕ"
+                                agentEvents.isNotEmpty() -> "ЭТАП ЗАВЕРШЁН"
+                                else -> "ОЖИДАНИЕ"
+                            },
+                            color = when { isTimeout || isFailed -> Color(0xFFE59B8D); isActive -> TeamGreen; else -> TeamMuted },
+                            fontSize = 8.sp, fontWeight = FontWeight.Bold
+                        )
                     }
                     Spacer(Modifier.height(5.dp))
                     val providerName = profile.provider.ifBlank { fallbackProvider }
