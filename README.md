@@ -12,6 +12,7 @@ VixHub is an Android AI development workspace built around local projects, confi
 - Provider-specific model discovery for OpenAI-compatible, Anthropic and Gemini endpoints, with selectable model IDs in Settings
 - Per-project agent teams with Boss, Designer, Coder, Tester and custom specialists
 - Per-agent provider, model ID, endpoint, instructions and encrypted API key
+- Per-project agent appearance editor with 15 built-in vector avatars and four restrained accent colors
 - Independent agent run state per project; stopping one project does not stop another
 - Agents receive a bounded, credential-redacted snapshot of local project files
 - Coder can return structured file proposals; each file can be reviewed and selected before writing
@@ -72,6 +73,6 @@ When APK builds are explicitly re-enabled, the debug APK output path is:
 2. Persisted task history/results, review-cycle checkpoints and live notification progress updates.
 3. Complete and verify local, Vix Cloud and self-hosted execution backends.
 4. Richer diff context, rename/delete support and reviewed pull-request workflows.
-5. Agent appearance/personality editor.
+5. Agent custom image import and expanded appearance/personality controls.
 6. Real-device verification of navigation, providers, GitHub, terminal and background behavior.
 7. Broader automated tests, security review and only then APK publishing.
