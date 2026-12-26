@@ -23,8 +23,8 @@ private val TeamGreen = Color(0xFF9BCB83)
 @Composable
 fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: ProjectFileStore, fallbackProvider: String,
     fallbackEndpoint: String, fallbackModel: String, fallbackKey: String) {
-    var profiles by remember { mutableStateOf(AgentTeamStore.load(prefs, projectName)) }
-    var task by remember { mutableStateOf("") }
+    var profiles by remember(projectName) { mutableStateOf(AgentTeamStore.load(prefs, projectName)) }
+    var task by remember(projectName) { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     var showAddAgent by remember { mutableStateOf(false) }
     var newAgentName by remember { mutableStateOf("") }
@@ -33,7 +33,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     val runStates by AgentTeamRunner.states.collectAsState()
     val visibleRunState = runStates[projectName] ?: AgentRunState(project = projectName)
     var approvedPaths by remember(visibleRunState.runId, visibleRunState.pendingChanges) { mutableStateOf(visibleRunState.pendingChanges.map { it.path }.toSet()) }
-    var applyStatus by remember { mutableStateOf("") }
+    var applyStatus by remember(projectName) { mutableStateOf("") }
     var repoConfig by remember(projectName) { mutableStateOf(ProjectRepoStore.load(prefs, projectName)) }
     var repoToken by remember(projectName) { mutableStateOf(SecretStore(prefs, ProjectRepoStore.tokenAlias(projectName)).read()) }
     var repoTokenInput by remember(projectName) { mutableStateOf("") }
