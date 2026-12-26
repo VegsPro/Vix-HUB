@@ -243,7 +243,7 @@ object GitHubRepoClient {
         require(files.map { it.path }.distinct().size == files.size) { "В списке есть повторяющиеся пути." }
         files.forEach { file ->
             require(file.path.isNotBlank() && !file.path.startsWith("/") &&
-                file.path.split('/').none { it.isBlank() || it == "." || it == ".." }) {
+                file.path.split('/').none { it.isBlank() || it == "." || it == ".." } && !ProjectFileStore.isSensitivePath(file.path)) {
                 "Некорректный путь файла: ${file.path}"
             }
             require(file.content.toByteArray(Charsets.UTF_8).size <= 256 * 1024) {
