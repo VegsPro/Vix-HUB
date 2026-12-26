@@ -24,6 +24,24 @@ private val TeamGreen = Color(0xFF9BCB83)
 @Composable
 fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: ProjectFileStore, fallbackProvider: String,
     fallbackEndpoint: String, fallbackModel: String, fallbackKey: String) {
+    // Agents require a concrete project: fileStore operations reject blank project names.
+    // Show a safe empty state instead of initializing project-scoped stores with "".
+    if (projectName.isBlank()) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("Сначала выбери проект", color = TeamPaper, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Команда агентов работает внутри проекта. Открой существующий проект во вкладке Workspace.",
+                color = TeamMuted,
+                fontSize = 13.sp
+            )
+        }
+        return
+    }
     var profiles by remember(projectName) { mutableStateOf(AgentTeamStore.load(prefs, projectName)) }
     var task by remember(projectName) { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
