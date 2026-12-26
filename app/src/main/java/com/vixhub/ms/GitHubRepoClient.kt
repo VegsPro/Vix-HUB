@@ -243,7 +243,9 @@ object GitHubRepoClient {
         require(files.map { it.path }.distinct().size == files.size) { "В списке есть повторяющиеся пути." }
         files.forEach { file ->
             require(file.path.isNotBlank() && !file.path.startsWith("/") &&
-                file.path.split('/').none { it.isBlank() || it == "." || it == ".." } && !ProjectFileStore.isSensitivePath(file.path)) {
+                file.path.split('/').none { it.isBlank() || it == "." || it == ".." } &&
+                file.path.none { it.isISOControl() || it == '\\' } &&
+                !ProjectFileStore.isSensitivePath(file.path)) {
                 "Некорректный путь файла: ${file.path}"
             }
             require(file.content.toByteArray(Charsets.UTF_8).size <= 256 * 1024) {
@@ -273,7 +275,6 @@ object GitHubRepoClient {
 
     fun isTextCandidate(path: String): Boolean {
         val lower = path.lowercase()
-        val name = path.substringAfterLast('/')
         if (lower.split('/').any { it in setOf(".git", "build", "node_modules", ".gradle") }) return false
         if (ProjectFileStore.isSensitivePath(path)) return false
         val ext = path.substringAfterLast('.', "").lowercase()
