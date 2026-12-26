@@ -34,9 +34,13 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     val runStates by AgentTeamRunner.states.collectAsState()
     val visibleRunState = runStates[projectName] ?: AgentRunState(project = projectName)
     var acceptedHunks by remember(visibleRunState.runId, visibleRunState.pendingChanges) {
-        mutableStateOf(visibleRunState.pendingChanges.associate { change ->
-            change.path to runCatching { AgentDiffEngine.diff(change.originalContent, change.content).map { it.id }.toSet() }.getOrDefault(emptySet())
-        })
+        mutableStateOf<Map<String, Set<Int>>>(
+            visibleRunState.pendingChanges.associate { change ->
+                change.path to runCatching {
+                    AgentDiffEngine.diff(change.originalContent, change.content).map { it.id }.toSet()
+                }.getOrDefault(emptySet<Int>())
+            }
+        )
     }
     var applyStatus by remember(projectName) { mutableStateOf("") }
     var rollbackRecords by remember(projectName) { mutableStateOf(fileStore.rollbackRecords(projectName)) }
