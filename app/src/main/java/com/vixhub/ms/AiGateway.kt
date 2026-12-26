@@ -20,15 +20,27 @@ object AiGateway {
         .connectTimeout(25, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS)
         .callTimeout(100, TimeUnit.SECONDS).build()
 
-    suspend fun chat(provider: String, baseUrl: String, model: String, apiKey: String, prompt: String): String =
-        withContext(Dispatchers.IO) {
-            require(model.isNotBlank()) { "Не указана модель" }
-            when {
-                provider.contains("anthropic", true) -> anthropic(baseUrl, model, apiKey, prompt)
-                provider.contains("gemini", true) || provider.contains("google", true) -> gemini(baseUrl, model, apiKey, prompt)
-                else -> openAiCompatible(baseUrl, model, apiKey, prompt)
-            }
+    suspend fun chat(
+        provider: String,
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        prompt: String,
+        onChunk: ((String) -> Unit)? = null
+    ): String = withContext(Dispatchers.IO) {
+        require(model.isNotBlank()) { "Не указана модель" }
+        when {
+            provider.contains("anthropic", true) ->
+                if (onChunk == null) anthropic(baseUrl, model, apiKey, prompt)
+                else anthropicStream(baseUrl, model, apiKey, prompt, onChunk)
+            provider.contains("gemini", true) || provider.contains("google", true) ->
+                if (onChunk == null) gemini(baseUrl, model, apiKey, prompt)
+                else geminiStream(baseUrl, model, apiKey, prompt, onChunk)
+            else ->
+                if (onChunk == null) openAiCompatible(baseUrl, model, apiKey, prompt)
+                else openAiCompatibleStream(baseUrl, model, apiKey, prompt, onChunk)
         }
+    }
 
     private fun validateEndpoint(value: String) {
         val uri = runCatching { java.net.URI(value) }.getOrNull()
@@ -41,7 +53,11 @@ object AiGateway {
         }
     }
 
-    private suspend fun execute(url: String, body: JSONObject, headers: Map<String, String> = emptyMap()): JSONObject {
+    private suspend fun execute(
+        url: String,
+        body: JSONObject,
+        headers: Map<String, String> = emptyMap()
+    ): JSONObject {
         val request = Request.Builder().url(url)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .header("Content-Type", "application/json")
@@ -58,10 +74,102 @@ object AiGateway {
                     try {
                         val json = response.use {
                             val raw = it.body?.string().orEmpty()
-                            if (!it.isSuccessful) error("HTTP ${it.code}: ${raw.take(500)}")
+                            if (!it.isSuccessful) error("HTTP \${it.code}: \${raw.take(500)}")
                             JSONObject(raw)
                         }
                         if (continuation.isActive) continuation.resume(json)
+                    } catch (e: Throwable) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    }
+                }
+            })
+        }
+    }
+
+    private fun extractStreamText(provider: String, data: String): String {
+        if (data.isBlank() || data == "[DONE]") return ""
+        return runCatching {
+            val json = JSONObject(data)
+            when (provider) {
+                "anthropic" -> {
+                    val delta = json.optJSONObject("delta") ?: return@runCatching ""
+                    if (delta.optString("type") == "text_delta") delta.optString("text") else ""
+                }
+                "gemini" -> {
+                    val candidates = json.optJSONArray("candidates") ?: JSONArray()
+                    buildString {
+                        for (i in 0 until candidates.length()) {
+                            val parts = candidates.optJSONObject(i)?.optJSONObject("content")
+                                ?.optJSONArray("parts") ?: continue
+                            for (j in 0 until parts.length()) {
+                                val text = parts.optJSONObject(j)?.optString("text").orEmpty()
+                                if (text.isNotBlank()) append(text)
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val choices = json.optJSONArray("choices") ?: JSONArray()
+                    val delta = choices.optJSONObject(0)?.optJSONObject("delta") ?: return@runCatching ""
+                    when (val content = delta.opt("content")) {
+                        is String -> content
+                        is JSONArray -> buildString {
+                            for (i in 0 until content.length()) {
+                                val text = content.optJSONObject(i)?.optString("text").orEmpty()
+                                if (text.isNotBlank()) append(text)
+                            }
+                        }
+                        else -> ""
+                    }
+                }
+            }
+        }.getOrDefault("")
+    }
+
+    private suspend fun executeStream(
+        url: String,
+        body: JSONObject,
+        headers: Map<String, String>,
+        provider: String,
+        onChunk: (String) -> Unit
+    ): String {
+        val request = Request.Builder().url(url)
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .build()
+
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val result = StringBuilder()
+                    try {
+                        response.use {
+                            val responseBody = it.body ?: error("Провайдер вернул пустое тело ответа.")
+                            if (!it.isSuccessful) {
+                                error("HTTP \${it.code}: \${responseBody.string().take(500)}")
+                            }
+                            val source = responseBody.source()
+                            while (!source.exhausted()) {
+                                val line = source.readUtf8Line() ?: break
+                                if (!line.startsWith("data:")) continue
+                                val chunk = extractStreamText(provider, line.removePrefix("data:").trim())
+                                if (chunk.isNotEmpty()) {
+                                    result.append(chunk)
+                                    if (continuation.isActive) onChunk(chunk)
+                                }
+                            }
+                        }
+                        if (continuation.isActive) {
+                            continuation.resume(result.toString().ifBlank { "Провайдер вернул пустой ответ." })
+                        }
                     } catch (e: Throwable) {
                         if (continuation.isActive) continuation.resumeWithException(e)
                     }
@@ -81,6 +189,17 @@ object AiGateway {
             ?.takeIf { it.isNotBlank() } ?: "Провайдер вернул пустой ответ."
     }
 
+    private suspend fun openAiCompatibleStream(
+        baseUrl: String, model: String, apiKey: String, prompt: String, onChunk: (String) -> Unit
+    ): String {
+        validateEndpoint(baseUrl)
+        val body = JSONObject().put("model", model)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+            .put("stream", true)
+        val headers = if (apiKey.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer $apiKey")
+        return executeStream(baseUrl.trimEnd('/') + "/chat/completions", body, headers, "openai", onChunk)
+    }
+
     private suspend fun anthropic(baseUrl: String, model: String, apiKey: String, prompt: String): String {
         require(apiKey.isNotBlank()) { "Для Anthropic нужен API key" }
         val root = if (baseUrl.isBlank()) "https://api.anthropic.com" else baseUrl.trimEnd('/')
@@ -91,6 +210,19 @@ object AiGateway {
         val content = json.optJSONArray("content") ?: JSONArray()
         return (0 until content.length()).mapNotNull { content.optJSONObject(it)?.optString("text") }
             .filter { it.isNotBlank() }.joinToString("\n").ifBlank { "Anthropic вернул пустой ответ." }
+    }
+
+    private suspend fun anthropicStream(
+        baseUrl: String, model: String, apiKey: String, prompt: String, onChunk: (String) -> Unit
+    ): String {
+        require(apiKey.isNotBlank()) { "Для Anthropic нужен API key" }
+        val root = if (baseUrl.isBlank()) "https://api.anthropic.com" else baseUrl.trimEnd('/')
+        validateEndpoint(root)
+        val body = JSONObject().put("model", model).put("max_tokens", 2048)
+            .put("stream", true)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+        return executeStream("$root/v1/messages", body,
+            mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01"), "anthropic", onChunk)
     }
 
     private suspend fun gemini(baseUrl: String, model: String, apiKey: String, prompt: String): String {
@@ -105,5 +237,18 @@ object AiGateway {
         val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
         return (0 until parts.length()).mapNotNull { parts.optJSONObject(it)?.optString("text") }
             .filter { it.isNotBlank() }.joinToString("\n").ifBlank { "Gemini вернул пустой ответ." }
+    }
+
+    private suspend fun geminiStream(
+        baseUrl: String, model: String, apiKey: String, prompt: String, onChunk: (String) -> Unit
+    ): String {
+        require(apiKey.isNotBlank()) { "Для Gemini нужен API key" }
+        val root = if (baseUrl.isBlank()) "https://generativelanguage.googleapis.com" else baseUrl.trimEnd('/')
+        validateEndpoint(root)
+        val safeModel = URLEncoder.encode(model, "UTF-8")
+        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user")
+            .put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+        return executeStream("$root/v1beta/models/$safeModel:streamGenerateContent?alt=sse", body,
+            mapOf("x-goog-api-key" to apiKey), "gemini", onChunk)
     }
 }
