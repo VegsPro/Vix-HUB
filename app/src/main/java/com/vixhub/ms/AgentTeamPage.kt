@@ -5,6 +5,11 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +59,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var profiles by remember(projectName) { mutableStateOf(AgentTeamStore.load(prefs, projectName)) }
     var task by remember(projectName) { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
+    var appearanceAgentId by remember(projectName) { mutableStateOf<String?>(null) }
     var showAddAgent by remember { mutableStateOf(false) }
     var newAgentName by remember { mutableStateOf("") }
     var newAgentRole by remember { mutableStateOf("") }
@@ -200,10 +207,13 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                     var apiKey by remember(projectName, p.id) { mutableStateOf(SecretStore(prefs, agentKeyAlias(projectName, p.id)).read()) }
                     Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            AgentAvatar(p, 30.dp)
+                            Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(p.name, color = TeamPaper, fontWeight = FontWeight.SemiBold)
                                 Text(p.description, color = TeamMuted, fontSize = 10.sp)
                             }
+                            TextButton(onClick = { appearanceAgentId = p.id }) { Text("Внешность") }
                             Switch(checked = p.enabled, onCheckedChange = { enabled ->
                                 profiles = profiles.map { if (it.id == p.id) it.copy(enabled = enabled) else it }
                                 AgentTeamStore.save(prefs, projectName, profiles)
@@ -240,10 +250,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         } else {
             profiles.filter { it.enabled }.forEach { p ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(34.dp).background(Color(0xFF28352B), RoundedCornerShape(9.dp)),
-                        contentAlignment = Alignment.Center) {
-                        Text(p.name.take(1), color = TeamGreen, fontWeight = FontWeight.Bold)
-                    }
+                    AgentAvatar(p, 34.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, color = TeamPaper, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -483,6 +490,22 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             }
         }
         Text("Терминал работает только в папке выбранного проекта. Команды записи, установки пакетов, запуска скриптов и произвольный shell пока заблокированы.", color = TeamMuted, fontSize = 10.sp)
+    }
+
+    appearanceAgentId?.let { agentId ->
+        profiles.firstOrNull { it.id == agentId }?.let { selected ->
+            AgentAppearanceDialog(
+                profile = selected,
+                onDismiss = { appearanceAgentId = null },
+                onSave = { avatarId, accentId ->
+                    profiles = profiles.map {
+                        if (it.id == selected.id) it.copy(avatarId = avatarId, accentId = accentId) else it
+                    }
+                    AgentTeamStore.save(prefs, projectName, profiles)
+                    appearanceAgentId = null
+                }
+            )
+        } ?: run { appearanceAgentId = null }
     }
 
     if (showAddAgent) {
