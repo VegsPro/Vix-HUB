@@ -25,10 +25,11 @@ object VixCloudClient {
 
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
-    private suspend fun request(url: String, token: String, method: String = "GET"): String =
+    private suspend fun request(url: String, token: String, method: String = "GET", headers: Map<String, String> = emptyMap()): String =
         withContext(Dispatchers.IO) {
             val builder = Request.Builder().url(url)
             if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
+            headers.forEach { (name, value) -> builder.header(name, value) }
             when (method) {
                 "DELETE" -> builder.delete()
                 else -> builder.get()
