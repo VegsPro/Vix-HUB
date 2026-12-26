@@ -292,8 +292,14 @@ object AgentTeamRunner {
     }
 
     @Synchronized
-    fun stop(project: String) {
+    fun stop(project: String, expectedRunId: String? = null) {
+        val current = mutableStates.value[project]
+        if (expectedRunId != null && current?.runId != expectedRunId) return
         activeJobs.remove(project)?.cancel()
+        val latest = mutableStates.value[project]
+        if (latest?.running == true) {
+            update(project, latest.copy(running = false, stage = "Задача остановлена", streamingAgent = "", streamingText = ""))
+        }
     }
 }
     private fun parseFileChanges(response: String): List<AgentFileChange> {
