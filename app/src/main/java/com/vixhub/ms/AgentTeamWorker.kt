@@ -137,7 +137,7 @@ class AgentTeamWorker(
         } catch (error: Throwable) {
             val message = error.message ?: error::class.java.simpleName
             if (activeRunId.isBlank()) AgentTeamRunner.failQueued(project, id.toString(), message, applicationContext.filesDir)
-            else AgentTeamRunner.failRun(project, activeRunId, message)
+            else AgentTeamRunner.failRun(project, activeRunId, message, applicationContext.filesDir, id.toString())
             Result.failure(workDataOf("error" to (error.message ?: "Неизвестная ошибка").take(1000)))
         }
     }
