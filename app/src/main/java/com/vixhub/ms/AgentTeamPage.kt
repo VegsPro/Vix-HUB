@@ -317,7 +317,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                             }) { Text("Удалить агента") }
                         }
                     }
-                    HorizontalDivider(color = Color(0xFF29312B))
+                    HorizontalDivider(color = TeamLine)
                 }
             }
         } else {
@@ -332,7 +332,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                     Text(p.model.ifBlank { fallbackModel.ifBlank { "Общая модель" } },
                         color = TeamGreen, fontSize = 9.sp, maxLines = 1)
                 }
-                HorizontalDivider(color = Color(0xFF29312B))
+                HorizontalDivider(color = TeamLine)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -424,7 +424,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                         Text("Изменений не найдено.", color = TeamMuted, fontSize = 10.sp)
                     }
                 }
-                HorizontalDivider(color = Color(0xFF29312B))
+                HorizontalDivider(color = TeamLine)
             }
             Button(onClick = {
                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
@@ -521,7 +521,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                         if (terminalError.isBlank() && !terminalBusy) showTerminalConfirm = true
                     }, enabled = !terminalBusy && !taskIsRunning) { Text("Проверить и запросить разрешение") }
                 }
-                HorizontalDivider(color = Color(0xFF29312B))
+                HorizontalDivider(color = TeamLine)
             }
         }
         Text("ЛОКАЛЬНЫЙ ТЕРМИНАЛ", color = TeamMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
