@@ -14,7 +14,7 @@ VixHub is an Android AI development workspace built around local projects, confi
 - Independent agent run state per project; stopping one project does not stop another
 - Agents receive a bounded, credential-redacted snapshot of local project files\n- Coder can return structured file proposals; each file can be reviewed and selected before writing
 - In-flight AI network requests are cancelled when a run is stopped
-- Per-project GitHub repository and branch linking\n- GitHub repository tree browsing, safe text-file sync and reviewed file commits\n- Vix Cloud API adapter without embedded server credentials
+- Per-project GitHub repository and branch linking\n- GitHub repository tree browsing, safe text-file sync and reviewed file commits with remote revision conflict checks\n- Vix Cloud API adapter without embedded server credentials
 
 ## Build status
 
