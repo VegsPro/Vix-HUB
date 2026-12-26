@@ -72,13 +72,14 @@ object AgentTeamRunner {
     }
 
     @Synchronized
-    fun start(prefs: SharedPreferences, project: String, task: String, profiles: List<AgentProfile>,
+    fun start(prefs: SharedPreferences, project: String, fileStore: ProjectFileStore, task: String, profiles: List<AgentProfile>,
         fallbackProvider: String, fallbackEndpoint: String, fallbackModel: String, fallbackKey: String) {
         if (task.isBlank()) return
         activeJobs[project]?.cancel()
         val runId = java.util.UUID.randomUUID().toString()
         update(project, AgentRunState(running = true, project = project, task = task, stage = "Запуск команды", runId = runId))
         activeJobs[project] = appScope.launch {
+            val workspaceContext = fileStore.snapshot(project, maxFiles = 12, maxChars = 16 * 1024)
             val events = mutableListOf<AgentRunEvent>()
             fun log(agent: String, message: String) {
                 events += AgentRunEvent(agent, message)
@@ -94,7 +95,7 @@ object AgentTeamRunner {
                     {"files":[{"path":"relative/path","content":"полное содержимое файла"}]}
                     Не используй абсолютные пути, ../ или секреты. Если изменений нет, верни {"files":[]}.
                 """.trimIndent() else ""
-                val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}" + codingContract + "\n\n$input"
+                val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}\n\nКонтекст локального проекта:\n$workspaceContext" + codingContract + "\n\n$input"
                 return AiGateway.chat(p.provider.ifBlank { fallbackProvider },
                     p.endpoint.ifBlank { fallbackEndpoint }, model, key, prompt)
             }
