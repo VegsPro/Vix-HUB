@@ -21,6 +21,7 @@ VixHub is an Android AI development workspace built around local projects, confi
 - Agent task cancellation is connected to WorkManager; the Agents screen observes queued/running work after process recreation
 - Private local checkpoints preserve the Boss plan, completed specialist outputs, proposed file changes and command approvals
 - WorkManager retries can resume from the last completed planning/specialist checkpoint; an interrupted review cycle restarts, and the in-flight model request may repeat
+- Per-project durable task history survives app process restarts and stores bounded, redacted results, events and pending file/command proposals; previous proposals can be restored to the review workspace
 - Project-scoped long-term agent memory with bounded entries and credential redaction
 - Boss can return structured long-term decisions/findings; the parser validates types, limits sizes and removes the metadata block from the visible answer
 - Per-project GitHub repository and branch linking
@@ -30,7 +31,7 @@ VixHub is an Android AI development workspace built around local projects, confi
 - Sensitive and signing-related paths are excluded from AI proposals, local batch apply, repository sync and GitHub commits
 - Restricted local read-only terminal with per-command confirmation, bounded runtime/output and project-path checks
 - Coder can propose structured terminal commands; unsupported or unsafe commands are discarded and each proposal requires a separate user confirmation
-- Vix Cloud API adapter without embedded server credentials
+- Vix Cloud storage API adapter without embedded server credentials; this is not a remote code-execution backend
 
 ## Verification status
 
@@ -38,16 +39,15 @@ Implemented in source does not mean verified on a physical Android device.
 
 - JVM unit tests cover diff handling, workspace path safety, credential redaction, batch apply/rollback, terminal command policy, structured agent-memory parsing and streaming event decoding for all three provider families.
 - Latest source changes compile and pass the test-only CI workflow; foreground execution and notification behavior still need physical-device verification.
-- The test-only GitHub Actions workflow runs `gradle --no-daemon testDebugUnitTest lintDebug`; it does not package an APK.
+- The test workflow runs `gradle --no-daemon testDebugUnitTest lintDebug`; it does not package an APK.
+- The latest test and lint run passed on commit `d80ce9cb65c2df2b8830068a63db66388ae83882`.
 - GitHub sync/atomic commit flows, provider requests, terminal execution and long-running agent behavior still require real-device and account-backed verification, including branch-protection and concurrent-update cases.
 - Android runtime behavior and UI navigation have not yet been fully verified on-device.
-- Completed task results and pending proposals are still held in process state rather than a durable task-history store; a process death after completion can lose that final screen state.
+- Durable history is stored locally per project. Background retry can repeat the in-flight model request if the process dies before the next checkpoint.
 
 ## Build status
 
-APK packaging and publishing are intentionally paused while core functionality is being implemented and verified. Do not build or publish an APK until the planned feature set is complete and the user explicitly authorizes it.
-
-The Android workflow remains in the repository, but its build job is hard-disabled with a job-level condition. Keep it that way until implementation and verification are complete and explicit authorization is given.
+A debug APK build is enabled following the user's explicit authorization. The workflow builds on pushes to `main` and on manual dispatch, runs tests and lint first, verifies the APK signature, and uploads the debug APK as a GitHub Actions artifact. This is a debug-signed test build, not a Play Store release.
 
 ## Build requirements
 
@@ -55,7 +55,7 @@ The Android workflow remains in the repository, but its build job is hard-disabl
 - Android SDK 35
 - Gradle 8.9
 
-When APK builds are explicitly re-enabled, the debug APK output path is:
+The debug APK output path is:
 
 `app/build/outputs/apk/debug/app-debug.apk`
 
@@ -69,10 +69,8 @@ When APK builds are explicitly re-enabled, the debug APK output path is:
 
 ## Remaining roadmap
 
-1. Model-list pagination, capability checks and live API compatibility verification against real provider accounts.
-2. Persisted task history/results, review-cycle checkpoints and live notification progress updates.
-3. Complete and verify local, Vix Cloud and self-hosted execution backends.
+1. Full local code execution/test sandbox with explicit permissions and process isolation; current terminal is read-only.
+2. Vix Cloud and self-hosted code execution require a documented server API contract and deployment credentials. The current Vix Cloud client covers storage routes only.
+3. Real-device verification of navigation, provider APIs, GitHub PAT permissions, terminal behavior, notifications and background recovery.
 4. Richer diff context, rename/delete support and reviewed pull-request workflows.
-5. Agent custom image import and expanded appearance/personality controls.
-6. Real-device verification of navigation, providers, GitHub, terminal and background behavior.
-7. Broader automated tests, security review and only then APK publishing.
+5. Optional custom image import for agent avatars.
