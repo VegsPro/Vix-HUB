@@ -12,17 +12,31 @@ VixHub is an Android AI development workspace built around local projects, confi
 - Per-project agent teams with Boss, Designer, Coder, Tester and custom specialists
 - Per-agent provider, model ID, endpoint, instructions and encrypted API key
 - Independent agent run state per project; stopping one project does not stop another
-- Agents receive a bounded, credential-redacted snapshot of local project files\n- Coder can return structured file proposals; each file can be reviewed and selected before writing
+- Agents receive a bounded, credential-redacted snapshot of local project files
+- Coder can return structured file proposals; each file can be reviewed and selected before writing
 - In-flight AI network requests are cancelled when a run is stopped
-- Per-project GitHub repository and branch linking\n- GitHub repository tree browsing, safe text-file sync and reviewed file commits with remote revision conflict checks
+- Project-scoped long-term agent memory with bounded entries and credential redaction
+- Boss can return structured long-term decisions/findings; the parser validates types, limits sizes and removes the metadata block from the visible answer
+- Per-project GitHub repository and branch linking
+- GitHub repository tree browsing, safe text-file sync and reviewed file commits with remote revision conflict checks
 - Restricted local read-only terminal with per-command confirmation, bounded runtime/output and project-path checks
-- Coder can propose structured terminal commands; unsupported or unsafe commands are discarded and each proposal requires a separate user confirmation\n- Vix Cloud API adapter without embedded server credentials
+- Coder can propose structured terminal commands; unsupported or unsafe commands are discarded and each proposal requires a separate user confirmation
+- Vix Cloud API adapter without embedded server credentials
+
+## Verification status
+
+Implemented in source does not mean verified on a physical Android device.
+
+- JVM unit tests cover diff handling, workspace path safety, credential redaction, batch apply/rollback, terminal command policy and structured agent-memory parsing.
+- The test-only GitHub Actions workflow runs `gradle --no-daemon testDebugUnitTest`; it does not package an APK.
+- GitHub sync/commit flows, provider requests, terminal execution and long-running agent behavior still require real-device and account-backed verification.
+- Android runtime behavior and UI navigation have not yet been fully verified on-device.
 
 ## Build status
 
-APK builds and publishing are intentionally paused while core functionality is being implemented. Do not publish an APK until the planned feature set is complete and verified.
+APK packaging and publishing are intentionally paused while core functionality is being implemented and verified. Do not build or publish an APK until the planned feature set is complete and the user explicitly authorizes it.
 
-The Android workflow is retained but currently disabled. Re-enable it only after implementation and verification are complete.
+The Android workflow remains in the repository, but its build job is hard-disabled with a job-level condition. Keep it that way until implementation and verification are complete and explicit authorization is given.
 
 ## Build requirements
 
@@ -30,7 +44,7 @@ The Android workflow is retained but currently disabled. Re-enable it only after
 - Android SDK 35
 - Gradle 8.9
 
-When builds are re-enabled, the debug APK output path is:
+When APK builds are explicitly re-enabled, the debug APK output path is:
 
 `app/build/outputs/apk/debug/app-debug.apk`
 
@@ -40,14 +54,14 @@ When builds are re-enabled, the debug APK output path is:
 - Provider credentials are stored with Android Keystore-backed encryption.
 - Agent-generated paths are restricted to relative project paths and checked again by the local file store.
 - Proposed edits are not applied automatically.
+- Terminal commands are restricted to read-only operations and require user confirmation.
 
 ## Remaining roadmap
 
-1. GitHub repository connection, branch browsing, sync and reviewed commits.
-2. Expand safe terminal capabilities only after security review; current version is read-only.
-3. Expand diff review with richer context, rename detection and multi-file transactional commits.
-4. Streaming model responses and improved provider/model discovery.
-5. Durable background task lifecycle and notifications.
-6. Local, Vix Cloud and self-hosted execution backends.
-7. Agent appearance/personality editor.
-8. Automated tests, security review and only then APK publishing.
+1. Streaming model responses, request timeouts and improved provider/model discovery.
+2. Durable background task lifecycle, recovery and notifications.
+3. Complete and verify local, Vix Cloud and self-hosted execution backends.
+4. Richer diff context, rename detection and one-commit multi-file GitHub transactions.
+5. Agent appearance/personality editor.
+6. Real-device verification of navigation, providers, GitHub, terminal and background behavior.
+7. Broader automated tests, security review and only then APK publishing.
