@@ -248,21 +248,18 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             }
             Button(onClick = {
                 val result = runCatching {
-                    var saved = 0
-                    visibleRunState.pendingChanges.forEach { change ->
+                    val approved = visibleRunState.pendingChanges.mapNotNull { change ->
                         val ids = acceptedHunks[change.path].orEmpty()
-                        if (ids.isNotEmpty()) {
+                        if (ids.isEmpty()) null else {
                             require(change.baselineCaptured) { "Нет исходного снимка для ${change.path}" }
                             val hunks = AgentDiffEngine.diff(change.originalContent, change.content)
                             val merged = AgentDiffEngine.merge(change.originalContent, hunks, ids)
-                            fileStore.applyWithRollback(projectName, change.path, change.originalContent,
-                                change.existedAtProposal, merged)
-                            saved++
+                            ProjectApprovedChange(change.path, change.originalContent, change.existedAtProposal, merged)
                         }
                     }
-                    require(saved > 0) { "Не выбрано ни одного участка для применения" }
+                    val rollbackIds = fileStore.applyBatchWithRollback(projectName, approved)
                     rollbackRecords = fileStore.rollbackRecords(projectName)
-                    "Применено файлов: $saved. Созданы точки отката."
+                    "Применено файлов: ${rollbackIds.size}. Все изменения записаны одним пакетом; созданы точки отката."
                 }
                 applyStatus = result.getOrElse { "Ошибка применения: ${it.message}" }
             }, enabled = visibleRunState.pendingChanges.any { acceptedHunks[it.path].orEmpty().isNotEmpty() } &&
