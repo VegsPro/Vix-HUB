@@ -74,7 +74,7 @@ object AiGateway {
                     try {
                         val json = response.use {
                             val raw = it.body?.string().orEmpty()
-                            if (!it.isSuccessful) error("HTTP \${it.code}: \${raw.take(500)}")
+                            if (!it.isSuccessful) error("HTTP ${it.code}: ${raw.take(500)}")
                             JSONObject(raw)
                         }
                         if (continuation.isActive) continuation.resume(json)
@@ -154,7 +154,7 @@ object AiGateway {
                         response.use {
                             val responseBody = it.body ?: error("Провайдер вернул пустое тело ответа.")
                             if (!it.isSuccessful) {
-                                error("HTTP \${it.code}: \${responseBody.string().take(500)}")
+                                error("HTTP ${it.code}: ${responseBody.string().take(500)}")
                             }
                             val source = responseBody.source()
                             while (!source.exhausted()) {
