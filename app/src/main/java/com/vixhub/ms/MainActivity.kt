@@ -7,6 +7,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,7 +74,7 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
     val keyStore = remember { SecretStore(store) }
     val cloudKeyStore = remember { SecretStore(store, "vixhub_cloud_token") }
 
-    Column(Modifier.fillMaxSize().background(Ink).imePadding()) {
+    Column(Modifier.fillMaxSize().background(Ink).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("VIXHUB", color = Paper, fontSize = 21.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
@@ -80,11 +82,11 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
             }
             Text("0.3.0", color = Green, fontSize = 12.sp)
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Page.entries.forEach { item ->
                 val selected = page == item
                 Column(
-                    Modifier.weight(1f).clickable {
+                    Modifier.widthIn(min = 76.dp).clickable {
                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                         page = item
                     }.background(if (selected) Color(0xFF13243A) else Color.Transparent, RoundedCornerShape(8.dp))
