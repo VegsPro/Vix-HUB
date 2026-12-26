@@ -80,7 +80,7 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
                 Text("VIXHUB", color = Paper, fontSize = 21.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                 Text("AI DEVELOPMENT ENVIRONMENT", color = Muted, fontSize = 9.sp, letterSpacing = 1.4.sp)
             }
-            Text("0.3.0", color = Green, fontSize = 12.sp)
+            Text("0.4.0", color = Green, fontSize = 12.sp)
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Page.entries.forEach { item ->
