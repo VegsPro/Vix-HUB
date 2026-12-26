@@ -110,8 +110,9 @@ class AgentTeamWorker(
             AgentTeamRunner.stop(project, activeRunId.ifBlank { id.toString() })
             throw cancelled
         } catch (error: Throwable) {
-            AgentTeamRunner.stop(project, activeRunId.ifBlank { id.toString() })
-            AgentTeamRunner.failQueued(project, id.toString(), error.message ?: error::class.java.simpleName)
+            val message = error.message ?: error::class.java.simpleName
+            if (activeRunId.isBlank()) AgentTeamRunner.failQueued(project, id.toString(), message)
+            else AgentTeamRunner.failRun(project, activeRunId, message)
             Result.failure(workDataOf("error" to (error.message ?: "Неизвестная ошибка").take(1000)))
         }
     }
