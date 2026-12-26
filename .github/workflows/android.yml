@@ -1,61 +1,17 @@
 name: Android APK
 
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
-
+# APK publishing is intentionally paused while the core application is being implemented.
+# Re-enable push/PR triggers and the build job only after the agreed feature set is complete.
 on:
-  push:
-    branches: [ main, develop ]
-  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
+    if: false
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Build debug and release APKs
-        run: |
-          gradle --no-daemon assembleDebug assembleRelease
-      - name: Prepare clearly named installable APK
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk VixHub-0.1.0-debug.apk
-      - name: Upload APK artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: VixHub-0.1.0-apks
-          path: |
-            VixHub-0.1.0-debug.apk
-            app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 30
-      - name: Publish direct APK download
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG_NAME: vixhub-build-${{ github.run_number }}
-        run: |
-          gh release create "$TAG_NAME" VixHub-0.1.0-debug.apk \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "VixHub build #${{ github.run_number }}" \
-            --notes "Automatically built debug APK for commit ${{ github.sha }}."
+      - name: Build paused
+        run: echo "APK builds are paused until core functionality is complete."
