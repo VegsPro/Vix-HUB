@@ -24,6 +24,7 @@ data class GitHubRepositoryInfo(
 data class GitHubTreeEntry(val path: String, val size: Long, val sha: String)
 data class GitHubCommitFile(val path: String, val content: String, val expectedSha: String? = null)
 data class GitHubCommitResult(val commitSha: String, val fileShas: Map<String, String>)
+private data class GitHubRemoteTreeEntry(val type: String, val mode: String, val sha: String)
 
 object GitHubRepoClient {
     private val http = OkHttpClient.Builder()
@@ -153,19 +154,28 @@ object GitHubRepoClient {
         val tree = request("https://api.github.com/repos/$repo/git/trees/$baseTreeSha?recursive=1", token)
         require(!tree.optBoolean("truncated")) { "GitHub вернул неполное дерево. Измени размер репозитория или повтори позже." }
         val entries = tree.optJSONArray("tree") ?: org.json.JSONArray()
-        val remoteShas = buildMap {
+        val remoteEntries = buildMap<String, GitHubRemoteTreeEntry> {
             for (index in 0 until entries.length()) {
                 val item = entries.optJSONObject(index) ?: continue
-                if (item.optString("type") == "blob") {
-                    val path = item.optString("path")
-                    val sha = item.optString("sha")
-                    if (path.isNotBlank() && sha.isNotBlank()) put(path, sha)
+                val path = item.optString("path")
+                val type = item.optString("type")
+                val mode = item.optString("mode")
+                val sha = item.optString("sha")
+                if (path.isNotBlank() && sha.isNotBlank()) {
+                    put(path, GitHubRemoteTreeEntry(type, mode, sha))
                 }
             }
         }
 
         files.forEach { file ->
-            val actualSha = remoteShas[file.path]
+            val remote = remoteEntries[file.path]
+            if (remote != null) {
+                require(remote.type == "blob") { "Нельзя перезаписать специальный Git-объект: ${file.path}" }
+                require(remote.mode == "100644" || remote.mode == "100755") {
+                    "Нельзя перезаписать символическую ссылку или файл с неподдерживаемыми правами: ${file.path}"
+                }
+            }
+            val actualSha = remote?.sha
             when {
                 file.expectedSha == null && actualSha != null ->
                     error("Файл уже существует в GitHub, но его версия не была синхронизирована: ${file.path}. Сначала загрузи репозиторий.")
@@ -192,7 +202,7 @@ object GitHubRepoClient {
             treeEntries.put(
                 JSONObject()
                     .put("path", file.path)
-                    .put("mode", "100644")
+                    .put("mode", remoteEntries[file.path]?.mode ?: "100644")
                     .put("type", "blob")
                     .put("sha", blobShas.getValue(file.path))
             )
