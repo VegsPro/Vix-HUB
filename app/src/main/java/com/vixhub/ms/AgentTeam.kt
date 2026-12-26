@@ -223,7 +223,7 @@ object AgentTeamRunner {
                     "{\"entries\":[{\"type\":\"decision\",\"title\":\"Короткий заголовок\",\"content\":\"Подтверждённое решение\"}]}. " +
                     "Сохраняй только 1-5 долгосрочных фактов, подтверждённых отчётами: решения, архитектурные договорённости, ограничения и устойчивые риски. " +
                     "Не сохраняй предположения, временные статусы, персональные данные, токены, ключи или пароли. Если фактов нет, верни {\"entries\":[]}.")
-                val extracted = extractAgentMemory(finalRaw)
+                val extracted = AgentMemoryParser.extract(finalRaw)
                 val final = extracted.first
                 extracted.second.forEach { entry ->
                     AgentMemoryStore.add(prefs, project, entry.type, entry.title, entry.content)
@@ -301,52 +301,3 @@ private fun parseCommandProposals(response: String): List<AgentCommandProposal> 
     }.getOrDefault(emptyList())
 }
 
-
-private data class ParsedAgentMemory(val type: String, val title: String, val content: String)
-
-private fun extractAgentMemory(response: String): Pair<String, List<ParsedAgentMemory>> {
-    val marker = "VIXHUB_MEMORY_JSON"
-    val start = response.indexOf(marker)
-    if (start < 0) return response.trim() to emptyList()
-    val blockStart = response.indexOf('{', start + marker.length)
-    if (blockStart < 0) return response.substring(0, start).trim() to emptyList()
-    var depth = 0
-    var inString = false
-    var escaped = false
-    var blockEnd = -1
-    for (index in blockStart until response.length) {
-        val char = response[index]
-        if (inString) {
-            if (escaped) escaped = false
-            else if (char == '\\') escaped = true
-            else if (char == '"') inString = false
-        } else {
-            when (char) {
-                '"' -> inString = true
-                '{' -> depth++
-                '}' -> {
-                    depth--
-                    if (depth == 0) {
-                        blockEnd = index
-                        break
-                    }
-                }
-            }
-        }
-    }
-    if (blockEnd < blockStart) return response.substring(0, start).trim() to emptyList()
-    val cleanResponse = (response.substring(0, start) + response.substring(blockEnd + 1)).trim()
-    val entries = runCatching {
-        val array = JSONObject(response.substring(blockStart, blockEnd + 1)).optJSONArray("entries") ?: JSONArray()
-        (0 until minOf(array.length(), 5)).mapNotNull { index ->
-            val item = array.optJSONObject(index) ?: return@mapNotNull null
-            val type = item.optString("type").lowercase()
-            val title = item.optString("title").trim().take(100)
-            val content = item.optString("content").trim().take(800)
-            if (type !in setOf("decision", "finding", "architecture", "risk", "preference") ||
-                title.isBlank() || content.isBlank()) null
-            else ParsedAgentMemory(type, title, content)
-        }
-    }.getOrDefault(emptyList())
-    return cleanResponse to entries
-}
