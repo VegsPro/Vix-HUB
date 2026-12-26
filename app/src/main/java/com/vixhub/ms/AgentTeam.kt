@@ -147,7 +147,9 @@ object AgentTeamRunner {
                 if (coder != null && tester != null) {
                     var coderReport = outputs.lastOrNull { it.first.id == "coder" }?.second.orEmpty()
                     var reviewFeedback = ""
+                    var reviewComplete = false
                     repeat(2) { iteration ->
+                        if (!reviewComplete) {
                         currentCoroutineContext().ensureActive()
                         log(tester.name, "Проверяю предложение Coder, цикл ${iteration + 1}/2…")
                         val critique = ask(tester,
@@ -164,8 +166,8 @@ object AgentTeamRunner {
                                 "Не заявляй о фактическом запуске тестов.")
                         if (!decision.contains("VIXHUB_REVIEW:REVISE")) {
                             reviewFeedback = ""
-                            break
-                        }
+                            reviewComplete = true
+                        } else {
                         reviewFeedback = decision.substringAfter("VIXHUB_REVIEW:REVISE").take(5000)
                         log(coder.name, "Вношу исправления по результатам проверки…")
                         coderReport = ask(coder,
@@ -181,6 +183,8 @@ object AgentTeamRunner {
                             }.getOrNull()
                         }
                         proposedCommands = parseCommandProposals(coderReport)
+                        }
+                        }
                     }
                 }
                 log(boss.name, "Проверяю результаты и собираю общий ответ…")
