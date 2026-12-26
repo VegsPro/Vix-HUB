@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
 data class TerminalResult(val command: String, val exitCode: Int, val output: String, val timedOut: Boolean = false)
@@ -67,9 +68,24 @@ class SafeTerminal(private val projectStore: ProjectFileStore) {
                 }
             }
             withTimeout(timeoutMs + 1_000) {
-                val outputFile = File.createTempFile("vix-terminal-", ".log")
-                val process = ProcessBuilder(args).directory(root).redirectErrorStream(true)
-                    .redirectOutput(outputFile).start()
+                val captured = ByteArrayOutputStream()
+                val process = ProcessBuilder(args).directory(root).redirectErrorStream(true).start()
+                val reader = Thread {
+                    process.inputStream.use { input ->
+                        val buffer = ByteArray(4096)
+                        var kept = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            val remaining = 32 * 1024 - kept
+                            if (remaining > 0) {
+                                val take = minOf(count, remaining)
+                                captured.write(buffer, 0, take)
+                                kept += take
+                            }
+                        }
+                    }
+                }.apply { isDaemon = true; start() }
                 try {
                     val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
                     if (!finished) {
@@ -77,15 +93,14 @@ class SafeTerminal(private val projectStore: ProjectFileStore) {
                         if (!process.waitFor(300, TimeUnit.MILLISECONDS)) process.destroyForcibly()
                         TerminalResult(command, -1, "Команда остановлена: превышено ограничение " + (timeoutMs / 1000) + " сек.", true)
                     } else {
-                        val bytes = outputFile.inputStream().use { it.readNBytes(32 * 1024 + 1) }
-                        val output = String(bytes, Charsets.UTF_8).let {
-                            if (bytes.size > 32 * 1024) it.take(32 * 1024) + "\\n… вывод обрезан (32 КБ)" else it
-                        }
+                        reader.join(500)
+                        val output = captured.toString(Charsets.UTF_8.name()) +
+                            if (captured.size() >= 32 * 1024) "\\n… вывод обрезан (32 КБ)" else ""
                         TerminalResult(command, process.exitValue(), output.ifBlank { "(нет вывода)" })
                     }
                 } finally {
                     if (process.isAlive) process.destroyForcibly()
-                    outputFile.delete()
+                    reader.interrupt()
                 }
             }
         }
