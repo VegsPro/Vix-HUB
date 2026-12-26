@@ -143,7 +143,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(18.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Text("PROJECT TEAM", color = TeamMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(6.dp))
         Text("Команда агентов", color = TeamPaper, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
@@ -549,6 +549,21 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         Text("ПАНЕЛЬ ПРОЦЕССА · АГЕНТЫ И МОДЕЛИ", color = TeamMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         Text(if (visibleRunState.running) visibleRunState.stage else backgroundStageText,
             color = TeamGreen, fontSize = 12.sp)
+        if (taskIsRunning) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = TeamGreen)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when (backgroundWorkState) {
+                        androidx.work.WorkInfo.State.ENQUEUED -> "Ожидает доступной сети и запуска WorkManager"
+                        androidx.work.WorkInfo.State.BLOCKED -> "Ожидает завершения предыдущей фоновой задачи"
+                        androidx.work.WorkInfo.State.RUNNING -> "Фоновый исполнитель активен"
+                        else -> "Агенты выполняют запросы к моделям"
+                    },
+                    color = TeamMuted, fontSize = 10.sp
+                )
+            }
+        }
         if (visibleRunState.error.isNotBlank()) Text(visibleRunState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
         Column(Modifier.fillMaxWidth().padding(top = 7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             profiles.filter { it.enabled }.forEach { profile ->
