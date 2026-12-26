@@ -95,7 +95,7 @@ class SafeTerminal(private val projectStore: ProjectFileStore) {
                     } else {
                         reader.join(500)
                         val output = captured.toString(Charsets.UTF_8.name()) +
-                            if (captured.size() >= 32 * 1024) "\\n… вывод обрезан (32 КБ)" else ""
+                            if (captured.size() >= 32 * 1024) "\n… вывод обрезан (32 КБ)" else ""
                         TerminalResult(command, process.exitValue(), output.ifBlank { "(нет вывода)" })
                     }
                 } finally {
