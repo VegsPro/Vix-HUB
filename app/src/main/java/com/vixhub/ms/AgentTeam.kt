@@ -112,6 +112,18 @@ object AgentTeamRunner {
             val projectMemory = runCatching { AgentMemoryStore.context(prefs, project) }
                 .getOrElse { "Не удалось загрузить память проекта." }
             val events = mutableListOf<AgentRunEvent>()
+            val historyCreatedAt = checkpointRoot?.let { root ->
+                AgentTaskHistoryStore.list(root, project).firstOrNull { it.id == runId }?.createdAt
+            } ?: System.currentTimeMillis()
+            fun persistHistory(status: String, stage: String, result: String = "", error: String = "") {
+                checkpointRoot?.let { root ->
+                    AgentTaskHistoryStore.upsert(root, project, AgentTaskHistoryEntry(
+                        id = runId, task = task, status = status, stage = stage,
+                        result = result, error = error, events = events.toList(),
+                        createdAt = historyCreatedAt
+                    ))
+                }
+            }
             var checkpoint = validCheckpoint ?: AgentTeamCheckpoint(project = project, task = task, runId = runId, workId = workId.orEmpty())
             val outputs = mutableListOf<Pair<AgentProfile, String>>()
             checkpoint.outputs.forEach { saved ->
@@ -137,7 +149,10 @@ object AgentTeamRunner {
             fun log(agent: String, message: String) {
                 events += AgentRunEvent(agent, message)
                 val current = mutableStates.value[project] ?: return
-                if (current.runId == runId) update(project, current.copy(events = events.toList(), stage = message))
+                if (current.runId == runId) {
+                    update(project, current.copy(events = events.toList(), stage = message))
+                    persistHistory("running", message)
+                }
             }
             suspend fun ask(p: AgentProfile, input: String): String {
                 val model = p.model.ifBlank { fallbackModel }
@@ -302,14 +317,24 @@ object AgentTeamRunner {
                 }
                 AgentMemoryStore.add(prefs, project, "task", "Задача: ${task.take(70)}", final.take(1000))
                 val current = mutableStates.value[project]
-                if (current?.runId == runId) update(project, current.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges, pendingCommands = proposedCommands))
+                if (current?.runId == runId) {
+                    update(project, current.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges, pendingCommands = proposedCommands))
+                    persistHistory("completed", "Команда завершила работу", result = final)
+                }
             } catch (cancelled: CancellationException) {
                 val current = mutableStates.value[project]
-                if (current?.runId == runId) update(project, current.copy(running = false, stage = "Задача остановлена"))
+                if (current?.runId == runId) {
+                    update(project, current.copy(running = false, stage = "Задача остановлена"))
+                    persistHistory("cancelled", "Задача остановлена")
+                }
                 throw cancelled
             } catch (e: Throwable) {
                 val current = mutableStates.value[project]
-                if (current?.runId == runId) update(project, current.copy(running = false, stage = "Ошибка команды", error = e.message ?: e::class.java.simpleName))
+                if (current?.runId == runId) {
+                    val message = e.message ?: e::class.java.simpleName
+                    update(project, current.copy(running = false, stage = "Ошибка команды", error = message))
+                    persistHistory("failed", "Ошибка команды", error = message)
+                }
             } finally {
                 val currentJob = currentCoroutineContext()[Job]
                 synchronized(this@AgentTeamRunner) {
@@ -321,22 +346,34 @@ object AgentTeamRunner {
     }
 
     @Synchronized
-    fun markQueued(project: String, task: String, workId: String) {
+    fun markQueued(project: String, task: String, workId: String, historyRoot: java.io.File? = null) {
         activeJobs.remove(project)?.cancel()
+        val stage = "Ожидаю сеть или запускаю фоновую задачу"
         update(project, AgentRunState(
             running = true,
             project = project,
             task = task,
-            stage = "Ожидаю сеть или запускаю фоновую задачу",
+            stage = stage,
             runId = workId
         ))
+        historyRoot?.let { root ->
+            AgentTaskHistoryStore.upsert(root, project, AgentTaskHistoryEntry(
+                id = workId, task = task, status = "queued", stage = stage
+            ))
+        }
     }
 
     @Synchronized
-    fun failQueued(project: String, workId: String, message: String) {
+    fun failQueued(project: String, workId: String, message: String, historyRoot: java.io.File? = null) {
         val current = mutableStates.value[project]
         if (current?.runId == workId) {
             update(project, current.copy(running = false, stage = "Не удалось запустить фоновую задачу", error = message))
+            historyRoot?.let { root ->
+                AgentTaskHistoryStore.upsert(root, project, AgentTaskHistoryEntry(
+                    id = workId, task = current.task, status = "failed",
+                    stage = "Не удалось запустить фоновую задачу", error = message
+                ))
+            }
         }
     }
 
