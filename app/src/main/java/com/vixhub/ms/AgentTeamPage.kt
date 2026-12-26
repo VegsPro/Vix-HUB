@@ -26,6 +26,10 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: 
     var profiles by remember { mutableStateOf(AgentTeamStore.load(prefs, projectName)) }
     var task by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
+    var showAddAgent by remember { mutableStateOf(false) }
+    var newAgentName by remember { mutableStateOf("") }
+    var newAgentRole by remember { mutableStateOf("") }
+    var newAgentInstructions by remember { mutableStateOf("") }
     val runState by AgentTeamRunner.state.collectAsState()
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
@@ -37,6 +41,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: 
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("СОСТАВ КОМАНДЫ", color = TeamMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { showAddAgent = true }) { Text("＋ Агент") }
             TextButton(onClick = { showSettings = !showSettings }) {
                 Text(if (showSettings) "Скрыть настройки" else "Настроить роли")
             }
@@ -47,6 +52,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: 
                     var model by remember(p.id, p.model) { mutableStateOf(p.model) }
                     var provider by remember(p.id, p.provider) { mutableStateOf(p.provider) }
                     var instructions by remember(p.id, p.instructions) { mutableStateOf(p.instructions) }
+                    var endpoint by remember(p.id, p.endpoint) { mutableStateOf(p.endpoint) }
                     var apiKey by remember(p.id) { mutableStateOf(SecretStore(prefs, agentKeyAlias(projectName, p.id)).read()) }
                     Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -133,5 +139,38 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: 
         }
         Text("Сейчас команда выполняет многошаговый AI-разбор. Изменение файлов и запуск терминальных тестов пока не подключены.",
             color = TeamMuted, fontSize = 10.sp)
+    }
+
+    if (showAddAgent) {
+        AlertDialog(
+            onDismissRequest = { showAddAgent = false },
+            title = { Text("Новый агент") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(newAgentName, { newAgentName = it }, label = { Text("Имя агента") }, singleLine = true)
+                    OutlinedTextField(newAgentRole, { newAgentRole = it }, label = { Text("Роль") }, singleLine = true)
+                    OutlinedTextField(newAgentInstructions, { newAgentInstructions = it }, label = { Text("Инструкции") }, minLines = 3)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newAgentName.trim()
+                    if (name.isNotBlank()) {
+                        val id = "custom_" + java.util.UUID.randomUUID().toString().take(8)
+                        profiles = profiles + AgentProfile(
+                            id = id,
+                            name = name,
+                            role = newAgentRole.trim().ifBlank { "Custom" },
+                            description = "Пользовательский агент",
+                            instructions = newAgentInstructions.trim()
+                        )
+                        AgentTeamStore.save(prefs, projectName, profiles)
+                    }
+                    newAgentName = ""; newAgentRole = ""; newAgentInstructions = ""
+                    showAddAgent = false
+                }) { Text("Добавить") }
+            },
+            dismissButton = { TextButton(onClick = { showAddAgent = false }) { Text("Отмена") } }
+        )
     }
 }
