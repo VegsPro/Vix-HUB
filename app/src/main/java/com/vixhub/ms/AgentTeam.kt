@@ -10,7 +10,8 @@ import org.json.JSONObject
 data class AgentProfile(
     val id: String, val name: String, val role: String, val description: String,
     val provider: String = "", val model: String = "", val endpoint: String = "",
-    val instructions: String = "", val enabled: Boolean = true
+    val instructions: String = "", val enabled: Boolean = true,
+    val avatarId: String = "spark", val accentId: String = "blue"
 )
 
 fun agentKeyAlias(project: String, agentId: String): String = "agent_" + project.replace(Regex("[^A-Za-z0-9_]"), "_").take(40) + "_" + agentId + "_api_key"
@@ -19,13 +20,17 @@ object AgentTeamStore {
     private fun key(project: String) = "agent_team_profiles_" + project.replace(Regex("[^A-Za-z0-9_]"), "_").take(48)
     fun defaults() = listOf(
         AgentProfile("boss", "Boss", "Coordinator", "Планирует задачу, распределяет работу и проверяет итог.",
-            instructions = "Ты руководитель команды. Составь конкретный план и ожидаемый результат для каждого специалиста."),
+            instructions = "Ты руководитель команды. Составь конкретный план и ожидаемый результат для каждого специалиста.",
+            avatarId = "hub", accentId = "blue"),
         AgentProfile("designer", "Designer", "Design", "Проектирует UX, UI и архитектуру взаимодействия.",
-            instructions = "Ты UX/UI-архитектор. Предлагай конкретные решения, состояния интерфейса и доступность."),
+            instructions = "Ты UX/UI-архитектор. Предлагай конкретные решения, состояния интерфейса и доступность.",
+            avatarId = "palette", accentId = "cyan"),
         AgentProfile("coder", "Coder", "Development", "Предлагает реализацию и технические решения.",
-            instructions = "Ты ведущий Android/Kotlin разработчик. Учитывай архитектуру и не утверждай, что код изменён, если это только предложение."),
+            instructions = "Ты ведущий Android/Kotlin разработчик. Учитывай архитектуру и не утверждай, что код изменён, если это только предложение.",
+            avatarId = "code", accentId = "steel"),
         AgentProfile("tester", "Tester", "Quality", "Проверяет решения, ищет риски и составляет план тестирования.",
-            instructions = "Ты QA-инженер. Ищи ошибки, граничные случаи, регрессии и проблемы безопасности.")
+            instructions = "Ты QA-инженер. Ищи ошибки, граничные случаи, регрессии и проблемы безопасности.",
+            avatarId = "bug", accentId = "teal")
     )
     fun load(prefs: SharedPreferences, project: String): List<AgentProfile> {
         val raw = prefs.getString(key(project), null) ?: return defaults()
@@ -37,7 +42,9 @@ object AgentTeamStore {
                 AgentProfile(o.optString("id"), o.optString("name", d?.name ?: "Agent"),
                     o.optString("role", d?.role ?: "Custom"), o.optString("description", d?.description ?: ""),
                     o.optString("provider"), o.optString("model"), o.optString("endpoint"),
-                    o.optString("instructions"), o.optBoolean("enabled", true))
+                    o.optString("instructions"), o.optBoolean("enabled", true),
+                    o.optString("avatarId", d?.avatarId ?: "spark"),
+                    o.optString("accentId", d?.accentId ?: "blue"))
             }.ifEmpty { defaults() }
         }.getOrDefault(defaults())
     }
@@ -46,7 +53,7 @@ object AgentTeamStore {
         profiles.forEach { p -> a.put(JSONObject().put("id", p.id).put("name", p.name)
             .put("role", p.role).put("description", p.description).put("provider", p.provider)
             .put("model", p.model).put("endpoint", p.endpoint).put("instructions", p.instructions)
-            .put("enabled", p.enabled)) }
+            .put("enabled", p.enabled).put("avatarId", p.avatarId).put("accentId", p.accentId)) }
         prefs.edit().putString(key(project), a.toString()).apply()
     }
 }
