@@ -275,6 +275,7 @@ object GitHubRepoClient {
 
     fun isTextCandidate(path: String): Boolean {
         val lower = path.lowercase()
+        val name = path.substringAfterLast('/')
         if (lower.split('/').any { it in setOf(".git", "build", "node_modules", ".gradle") }) return false
         if (ProjectFileStore.isSensitivePath(path)) return false
         val ext = path.substringAfterLast('.', "").lowercase()
