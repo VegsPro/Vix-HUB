@@ -261,39 +261,21 @@ object GitHubRepoClient {
         message: String,
         expectedSha: String? = null
     ): String {
-        require(token.isNotBlank()) { "Для записи в GitHub нужен Personal Access Token" }
-        require(branch.isNotBlank()) { "Укажи ветку репозитория" }
-        require(path.isNotBlank() && !path.startsWith("/") && path.split('/').none { it.isBlank() || it == "." || it == ".." }) { "Некорректный путь файла" }
-        require(content.toByteArray(Charsets.UTF_8).size <= 256 * 1024) { "Файл больше 256 КБ" }
-        val repo = validateRepo(fullName)
-        val encodedPath = path.split('/').joinToString("/") { enc(it) }
-        val url = "https://api.github.com/repos/$repo/contents/$encodedPath"
-        val existing = runCatching { request("$url?ref=${enc(branch)}", token) }.getOrNull()
-        val actualSha = existing?.optString("sha")?.takeIf { it.isNotBlank() }
-        if (expectedSha == null && actualSha != null) {
-            error("Файл уже существует в GitHub, но его версия не была синхронизирована: $path. Сначала загрузи репозиторий.")
-        }
-        if (expectedSha != null && actualSha != expectedSha) {
-            error("Файл изменился в GitHub после синхронизации: $path. Синхронизируй репозиторий заново.")
-        }
-        val payload = JSONObject()
-            .put("message", message.take(200))
-            .put("content", Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-            .put("branch", branch)
-        expectedSha?.let { payload.put("sha", it) }
-        val result = request(url, token, "PUT", payload)
-        return result.optJSONObject("content")?.optString("sha").orEmpty()
+        val result = commitTextFiles(
+            fullName,
+            branch,
+            listOf(GitHubCommitFile(path, content, expectedSha)),
+            token,
+            message
+        )
+        return result.fileShas[path].orEmpty()
     }
 
     fun isTextCandidate(path: String): Boolean {
         val lower = path.lowercase()
         val name = path.substringAfterLast('/')
         if (lower.split('/').any { it in setOf(".git", "build", "node_modules", ".gradle") }) return false
-        if (name in setOf("local.properties", "keystore.properties", "gradle.properties", "google-services.json", ".npmrc", ".pypirc", ".netrc", ".git-credentials", "id_rsa", "id_ed25519") ||
-            lower.endsWith(".keystore") || lower.endsWith(".jks") || lower.endsWith(".pem") ||
-            lower.endsWith(".p12") || lower.endsWith(".pfx") || name.startsWith(".env") ||
-            lower.contains("secret") || lower.contains("credential") || lower.contains("token") ||
-            lower.contains("api_key") || lower.contains("apikey") || lower.contains("service-account")) return false
+        if (ProjectFileStore.isSensitivePath(path)) return false
         val ext = path.substringAfterLast('.', "").lowercase()
         return ext in setOf(
             "kt", "kts", "java", "xml", "json", "md", "txt", "yml", "yaml", "gradle",
