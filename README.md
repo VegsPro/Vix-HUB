@@ -38,7 +38,7 @@ Implemented in source does not mean verified on a physical Android device.
 
 - JVM unit tests cover diff handling, workspace path safety, credential redaction, batch apply/rollback, terminal command policy, structured agent-memory parsing and streaming event decoding for all three provider families.
 - Latest source changes compile and pass the test-only CI workflow; foreground execution and notification behavior still need physical-device verification.
-- The test-only GitHub Actions workflow runs `gradle --no-daemon testDebugUnitTest`; it does not package an APK.
+- The test-only GitHub Actions workflow runs `gradle --no-daemon testDebugUnitTest lintDebug`; it does not package an APK.
 - GitHub sync/atomic commit flows, provider requests, terminal execution and long-running agent behavior still require real-device and account-backed verification, including branch-protection and concurrent-update cases.
 - Android runtime behavior and UI navigation have not yet been fully verified on-device.
 - Completed task results and pending proposals are still held in process state rather than a durable task-history store; a process death after completion can lose that final screen state.
