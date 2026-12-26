@@ -63,7 +63,8 @@ data class AgentRunEvent(val agent: String, val message: String, val timestamp: 
 data class AgentRunState(
     val running: Boolean = false, val project: String = "", val task: String = "",
     val stage: String = "Ожидание задачи", val events: List<AgentRunEvent> = emptyList(),
-    val result: String = "", val error: String = "",\n    val streamingAgent: String = "", val streamingText: String = "",
+    val result: String = "", val error: String = "",
+    val streamingAgent: String = "", val streamingText: String = "",
     val pendingChanges: List<AgentFileChange> = emptyList(),
     val pendingCommands: List<AgentCommandProposal> = emptyList(), val runId: String = ""
 )
