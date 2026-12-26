@@ -248,7 +248,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 Text(visibleRunState.result, color = TeamPaper, fontSize = 12.sp)
             }
         }
-        Text("Сейчас команда выполняет многошаговый AI-разбор. Изменение файлов и запуск терминальных тестов пока не подключены.",
+        Text("Команда анализирует локальные файлы и предлагает изменения. Терминальные команды и автоматический запуск тестов пока не подключены.",
             color = TeamMuted, fontSize = 10.sp)
     }
 
