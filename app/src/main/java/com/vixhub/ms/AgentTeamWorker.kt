@@ -15,6 +15,8 @@ import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.WorkInfo
+import kotlinx.coroutines.flow.Flow
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
@@ -65,6 +67,9 @@ object AgentTeamWorkManager {
         WorkManager.getInstance(context.applicationContext).cancelUniqueWork(uniqueName(project))
         AgentTeamRunner.stop(project)
     }
+
+    fun observe(context: Context, project: String): Flow<List<WorkInfo>> =
+        WorkManager.getInstance(context.applicationContext).getWorkInfosForUniqueWorkFlow(uniqueName(project))
 
     internal fun projectKey() = KEY_PROJECT
     internal fun taskKey() = KEY_TASK
