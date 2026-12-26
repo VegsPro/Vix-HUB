@@ -22,11 +22,12 @@ VIXHUB_MEMORY_JSON
     @Test
     fun handlesBracesAndEscapedQuotesInsideJsonStrings() {
         val response = """Answer
-VIXHUB_MEMORY_JSON {"entries":[{"type":"finding","title":"Parser","content":"Text with } brace and \\"quote\\""}]}"""
+VIXHUB_MEMORY_JSON {"entries":[{"type":"finding","title":"Parser","content":"Text with } brace and \"quote\""}]}"""
         val (answer, entries) = AgentMemoryParser.extract(response)
         assertEquals("Answer", answer)
         assertEquals(1, entries.size)
         assertTrue(entries.single().content.contains("}"))
+        assertTrue(entries.single().content.contains("\"quote\""))
     }
 
     @Test
@@ -43,8 +44,10 @@ VIXHUB_MEMORY_JSON {"entries":[{"type":"finding","title":"Parser","content":"Tex
 
     @Test
     fun boundsEntryCountAndFieldLengths() {
+        val longTitle = "T".repeat(120)
+        val longContent = "C".repeat(900)
         val entries = (1..7).joinToString(",") {
-            """{"type":"finding","title":"TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT","content":"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"}"""
+            """{"type":"finding","title":"$longTitle","content":"$longContent"}"""
         }
         val parsed = AgentMemoryParser.extract("""VIXHUB_MEMORY_JSON {"entries":[$entries]}""").second
         assertEquals(5, parsed.size)
@@ -55,7 +58,8 @@ VIXHUB_MEMORY_JSON {"entries":[{"type":"finding","title":"Parser","content":"Tex
     @Test
     fun leavesAnswerIntactWhenMarkerIsMissingOrJsonIsUnclosed() {
         assertEquals("plain answer", AgentMemoryParser.extract("plain answer").first)
-        val malformed = "answer\nVIXHUB_MEMORY_JSON {\"entries\":["
+        val malformed = """answer
+VIXHUB_MEMORY_JSON {"entries":["""
         assertEquals("answer", AgentMemoryParser.extract(malformed).first)
         assertTrue(AgentMemoryParser.extract(malformed).second.isEmpty())
     }
