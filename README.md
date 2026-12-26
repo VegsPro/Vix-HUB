@@ -45,7 +45,7 @@ When builds are re-enabled, the debug APK output path is:
 
 1. GitHub repository connection, branch browsing, sync and reviewed commits.
 2. Expand safe terminal capabilities only after security review; current version is read-only.
-3. Full diff viewer, per-file accept/reject and rollback for proposed changes.
+3. Expand diff review with richer context, rename detection and multi-file transactional commits.
 4. Streaming model responses and improved provider/model discovery.
 5. Durable background task lifecycle and notifications.
 6. Local, Vix Cloud and self-hosted execution backends.
