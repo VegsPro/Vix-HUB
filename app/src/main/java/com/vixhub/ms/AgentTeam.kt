@@ -90,10 +90,11 @@ object AgentTeamRunner {
     @Synchronized
     internal fun start(prefs: SharedPreferences, project: String, fileStore: ProjectFileStore, task: String, profiles: List<AgentProfile>,
         fallbackProvider: String, fallbackEndpoint: String, fallbackModel: String, fallbackKey: String,
-        checkpointRoot: java.io.File? = null, resumeCheckpoint: AgentTeamCheckpoint? = null): String {
+        checkpointRoot: java.io.File? = null, resumeCheckpoint: AgentTeamCheckpoint? = null,
+        workId: String? = null): String {
         if (task.isBlank()) return ""
         activeJobs[project]?.cancel()
-        val validCheckpoint = resumeCheckpoint?.takeIf { it.project == project && it.task == task }
+        val validCheckpoint = resumeCheckpoint?.takeIf { it.project == project && it.task == task && (workId == null || it.workId == workId) }
         val runId = validCheckpoint?.runId ?: java.util.UUID.randomUUID().toString()
         update(project, AgentRunState(
             running = true,
@@ -111,7 +112,7 @@ object AgentTeamRunner {
             val projectMemory = runCatching { AgentMemoryStore.context(prefs, project) }
                 .getOrElse { "Не удалось загрузить память проекта." }
             val events = mutableListOf<AgentRunEvent>()
-            var checkpoint = validCheckpoint ?: AgentTeamCheckpoint(project = project, task = task, runId = runId)
+            var checkpoint = validCheckpoint ?: AgentTeamCheckpoint(project = project, task = task, runId = runId, workId = workId.orEmpty())
             val outputs = mutableListOf<Pair<AgentProfile, String>>()
             checkpoint.outputs.forEach { saved ->
                 profiles.firstOrNull { it.id == saved.agentId }?.let { outputs += it to saved.content }
