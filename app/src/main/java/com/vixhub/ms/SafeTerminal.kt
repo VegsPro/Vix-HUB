@@ -17,13 +17,15 @@ object SafeTerminalPolicy {
         require(!forbidden.containsMatchIn(raw)) {
             "Операторы shell, подстановки и перенаправления запрещены. Введи одну команду без цепочек."
         }
-        val tokens = Regex("""[^\"'\\s]+|"[^\"']*"|'[^']*'""").findAll(raw).map {
+        val tokens = Regex("""[^\"\\s]+|\"[^\"]*\"|'[^']*'""").findAll(raw).map {
+            it.value.removeSurrounding("\"").removeSurrounding("'")
+        }.toList()
             it.value.removeSurrounding("\"").removeSurrounding("'")
         }.toList()
         require(tokens.isNotEmpty()) { "Пустая команда." }
         val executable = tokens.first()
         val args = tokens.drop(1)
-        require(executable in setOf("pwd", "ls", "cat", "wc", "git")) {
+        require(executable in setOf("pwd", "ls", "cat", "wc")) {
             "Команда '$executable' пока не разрешена."
         }
         when (executable) {
@@ -41,14 +43,7 @@ object SafeTerminalPolicy {
                     "wc разрешён только для файлов внутри проекта."
                 }
             }
-            "git" -> {
-                require(args.isNotEmpty() && args.first() in setOf("status", "diff", "log")) {
-                    "Для Git разрешены только status, diff и log."
-                }
-                require(args.drop(1).all { it in setOf("--stat", "--oneline", "--name-only", "-5", "-10") }) {
-                    "Дополнительные аргументы Git не разрешены."
-                }
-            }
+
         }
         return tokens
     }
