@@ -23,11 +23,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-private val Ink = Color(0xFF101411)
-private val Panel = Color(0xFF191F1B)
-private val Muted = Color(0xFF929C94)
-private val Green = Color(0xFF9BCB83)
-private val Paper = Color(0xFFE9EEE8)
+private val Ink = Color(0xFF070B12)
+private val Panel = Color(0xCC101A2A)
+private val Muted = Color(0xFF91A2B8)
+private val Green = Color(0xFF69AFFF)
+private val Paper = Color(0xFFEAF3FF)
+private val GlassLine = Color(0xFF263B56)
+private val GlassBlue = Color(0xFF14243A)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,7 +38,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Ink, surface = Panel, primary = Green,
-                onBackground = Paper, onSurface = Paper, onPrimary = Ink
+                secondary = Color(0xFF9CCBFF), onBackground = Paper, onSurface = Paper, onPrimary = Ink,
+                surfaceVariant = GlassBlue, onSurfaceVariant = Muted, outline = GlassLine
             )) {
                 VixHubApp(store)
             }
@@ -56,6 +59,7 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
     var newName by remember { mutableStateOf("") }
     var selectedProject by remember { mutableStateOf("") }
     val context = LocalContext.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val projectFiles = remember { ProjectFileStore(context.filesDir) }
     var provider by remember { mutableStateOf(store.getString("provider", "OpenAI-compatible") ?: "OpenAI-compatible") }
     var model by remember { mutableStateOf(store.getString("model", "") ?: "") }
@@ -68,19 +72,23 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
     val keyStore = remember { SecretStore(store) }
     val cloudKeyStore = remember { SecretStore(store, "vixhub_cloud_token") }
 
-    Column(Modifier.fillMaxSize().background(Ink)) {
+    Column(Modifier.fillMaxSize().background(Ink).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("VIXHUB", color = Paper, fontSize = 21.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                 Text("AI DEVELOPMENT ENVIRONMENT", color = Muted, fontSize = 9.sp, letterSpacing = 1.4.sp)
             }
-            Text("0.1.0", color = Green, fontSize = 12.sp)
+            Text("0.3.0", color = Green, fontSize = 12.sp)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Page.entries.forEach { item ->
                 val selected = page == item
                 Column(
-                    Modifier.weight(1f).clickable { page = item }.background(if (selected) Panel else Color.Transparent, RoundedCornerShape(8.dp)).padding(vertical = 10.dp),
+                    Modifier.weight(1f).clickable {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        page = item
+                    }.background(if (selected) Color(0xFF13243A) else Color.Transparent, RoundedCornerShape(8.dp))
+                        .padding(vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(item.label, color = if (selected) Green else Muted, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
@@ -94,14 +102,17 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
             Page.FILES -> ProjectFilesPage(selectedProject, projectFiles)
             Page.CLOUD -> VixCloudPage(cloudKeyStore)
             Page.AGENTS -> AgentsPage(selectedProject, store, projectFiles, provider, endpoint, model, keyStore.read())
-            Page.CHAT -> ChatPage(prompt, { prompt = it }, answer, busy, onSend = {
+            Page.CHAT -> ChatPage(prompt, { prompt = it }, answer, busy, provider, model, onSend = {
                 if (prompt.isNotBlank() && !busy) {
                     val message = prompt
                     prompt = ""
                     busy = true
                     scope.launch {
+                        answer = ""
                         answer = runCatching {
-                            AiGateway.chat(provider, endpoint, model, keyStore.read(), message)
+                            AiGateway.chat(provider, endpoint, model, keyStore.read(), message) { chunk ->
+                                answer += chunk
+                            }
                         }.getOrElse { "Ошибка запроса: ${it.message ?: "неизвестная ошибка"}" }
                         busy = false
                     }
@@ -400,26 +411,81 @@ private fun AgentRow(name: String, description: String, role: String) {
 }
 
 @Composable
-private fun ChatPage(prompt: String, onPrompt: (String) -> Unit, answer: String, busy: Boolean, onSend: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(18.dp)) {
-        Text("AI SESSION", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
-        Spacer(Modifier.height(10.dp))
-        Text("Assistant", color = Paper, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
-        Text("Прямое подключение к выбранному API-провайдеру", color = Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(18.dp))
-        Column(Modifier.weight(1f).fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).padding(16.dp)) {
-            Text("VIXHUB AI", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text(answer, color = Paper, fontSize = 14.sp)
-            if (busy) { Spacer(Modifier.height(12.dp)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        }
+private fun ChatPage(
+    prompt: String, onPrompt: (String) -> Unit, answer: String, busy: Boolean,
+    provider: String, model: String, onSend: () -> Unit
+) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val bringIntoView = androidx.compose.foundation.relocation.rememberBringIntoViewRequester()
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text("AI SESSION", color = Muted, fontSize = 10.sp, letterSpacing = 1.7.sp)
+        Spacer(Modifier.height(5.dp))
+        Text("Assistant", color = Paper, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        Text("Прямое подключение к выбранной модели", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(prompt, onPrompt, Modifier.weight(1f), placeholder = { Text("Опиши задачу...") }, maxLines = 4)
+        Row(
+            Modifier.fillMaxWidth().background(GlassBlue, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(7.dp).background(if (busy) Green else Color(0xFF54718F), CircleShape))
             Spacer(Modifier.width(8.dp))
-            IconButton(onClick = onSend, enabled = !busy && prompt.isNotBlank()) {
-                Icon(Icons.Default.Send, null, tint = Green)
+            Column(Modifier.weight(1f)) {
+                Text(provider, color = Paper, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(model.ifBlank { "Модель не выбрана" }, color = Muted, fontSize = 10.sp, maxLines = 1)
             }
+            Text(if (busy) "ГЕНЕРАЦИЯ" else "ГОТОВ", color = Green, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Column(
+            Modifier.weight(1f).fillMaxWidth()
+                .background(Color(0xB30D1624), RoundedCornerShape(12.dp))
+                .padding(15.dp)
+        ) {
+            Text("VIXHUB AI", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(9.dp))
+            if (answer.isBlank() && busy) {
+                Text("Модель формирует ответ…", color = Muted, fontSize = 13.sp)
+            } else {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                    item { Text(answer.ifBlank { "Напиши сообщение, чтобы начать диалог." }, color = Paper, fontSize = 14.sp, lineHeight = 21.sp) }
+                }
+            }
+            if (busy) {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Green, trackColor = GlassLine)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xFF101C2C), RoundedCornerShape(12.dp))
+                .padding(start = 10.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = prompt, onValueChange = onPrompt,
+                modifier = Modifier.weight(1f).bringIntoViewRequester(bringIntoView),
+                placeholder = { Text("Сообщение для модели…") },
+                maxLines = 5,
+                shape = RoundedCornerShape(9.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Green, unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent
+                )
+            )
+            IconButton(
+                onClick = {
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    onSend()
+                },
+                enabled = !busy && prompt.isNotBlank()
+            ) {
+                Icon(Icons.Default.Send, null, tint = if (!busy && prompt.isNotBlank()) Green else Muted)
+            }
+        }
+        androidx.compose.ui.platform.LocalSoftwareKeyboardController.current?.let { keyboard ->
+            androidx.compose.foundation.text.BasicTextField
         }
     }
 }
