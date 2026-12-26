@@ -32,7 +32,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var newAgentInstructions by remember { mutableStateOf("") }
     val runStates by AgentTeamRunner.states.collectAsState()
     val visibleRunState = runStates[projectName] ?: AgentRunState(project = projectName)
-    var approvedPaths by remember(visibleRunState.runId) { mutableStateOf(visibleRunState.pendingChanges.map { it.path }.toSet()) }
+    var approvedPaths by remember(visibleRunState.runId, visibleRunState.pendingChanges) { mutableStateOf(visibleRunState.pendingChanges.map { it.path }.toSet()) }
     var applyStatus by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
