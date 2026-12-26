@@ -34,7 +34,7 @@ object AgentTeamWorkManager {
     fun enqueue(context: Context, project: String, task: String): UUID {
         require(project.isNotBlank()) { "Сначала выбери проект." }
         require(task.isNotBlank()) { "Опиши задачу для команды." }
-        require(task.length <= 7000) { "Задача слишком длинная. Максимум 7000 символов." }
+        require(task.toByteArray(Charsets.UTF_8).size <= 8 * 1024) { "Задача слишком длинная. Максимум 8 КБ в UTF-8." }
 
         val request = OneTimeWorkRequestBuilder<AgentTeamWorker>()
             .setInputData(workDataOf(KEY_PROJECT to project, KEY_TASK to task))
@@ -73,6 +73,7 @@ class AgentTeamWorker(
             return Result.failure(workDataOf("error" to "Не удалось восстановить параметры задачи."))
         }
 
+        var activeRunId = ""
         return try {
             setForeground(createForegroundInfo(project))
             val prefs = applicationContext.getSharedPreferences("vixhub", Context.MODE_PRIVATE)
@@ -87,6 +88,7 @@ class AgentTeamWorker(
                 prefs, project, fileStore, task, profiles,
                 provider, endpoint, model, apiKey
             )
+            activeRunId = runId
             if (runId.isBlank()) {
                 return Result.failure(workDataOf("error" to "Не удалось создать задачу агента."))
             }
@@ -102,12 +104,13 @@ class AgentTeamWorker(
                 Result.success()
             }
         } catch (timeout: TimeoutCancellationException) {
-            AgentTeamRunner.stop(project)
+            AgentTeamRunner.stop(project, activeRunId.ifBlank { id.toString() })
             Result.retry()
         } catch (cancelled: CancellationException) {
-            AgentTeamRunner.stop(project)
+            AgentTeamRunner.stop(project, activeRunId.ifBlank { id.toString() })
             throw cancelled
         } catch (error: Throwable) {
+            AgentTeamRunner.stop(project, activeRunId.ifBlank { id.toString() })
             AgentTeamRunner.failQueued(project, id.toString(), error.message ?: error::class.java.simpleName)
             Result.failure(workDataOf("error" to (error.message ?: "Неизвестная ошибка").take(1000)))
         }
