@@ -9,6 +9,7 @@ VixHub is an Android AI development workspace built around local projects, confi
 - Local project workspaces with a file browser and editor
 - Encrypted API credentials using Android Keystore
 - OpenAI-compatible, Anthropic Messages and Google Gemini request adapters with SSE streaming responses
+- Provider-specific model discovery for OpenAI-compatible, Anthropic and Gemini endpoints, with selectable model IDs in Settings
 - Per-project agent teams with Boss, Designer, Coder, Tester and custom specialists
 - Per-agent provider, model ID, endpoint, instructions and encrypted API key
 - Independent agent run state per project; stopping one project does not stop another
@@ -62,7 +63,7 @@ When APK builds are explicitly re-enabled, the debug APK output path is:
 
 ## Remaining roadmap
 
-1. Improved provider/model discovery, capability checks and live API compatibility verification.
+1. Model-list pagination, capability checks and live API compatibility verification against real provider accounts.
 2. Checkpointed agent-task resume, persisted task history/results and notification progress updates.
 3. Complete and verify local, Vix Cloud and self-hosted execution backends.
 4. Richer diff context, rename detection and one-commit multi-file GitHub transactions.
