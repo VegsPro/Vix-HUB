@@ -81,7 +81,7 @@ object AgentTeamRunner {
     }
 
     @Synchronized
-    fun start(prefs: SharedPreferences, project: String, fileStore: ProjectFileStore, task: String, profiles: List<AgentProfile>,
+    internal fun start(prefs: SharedPreferences, project: String, fileStore: ProjectFileStore, task: String, profiles: List<AgentProfile>,
         fallbackProvider: String, fallbackEndpoint: String, fallbackModel: String, fallbackKey: String,
         checkpointRoot: java.io.File? = null, resumeCheckpoint: AgentTeamCheckpoint? = null): String {
         if (task.isBlank()) return ""
