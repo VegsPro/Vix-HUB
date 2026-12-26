@@ -131,16 +131,11 @@ internal object AgentTaskHistoryStore {
             stream.fd.sync()
         }
         try {
-            if (android.os.Build.VERSION.SDK_INT >= 26) {
-                java.nio.file.Files.move(
-                    temp.toPath(), target.toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                )
-            } else {
-                if (target.exists() && !target.delete()) error("Не удалось заменить историю задач.")
-                if (!temp.renameTo(target)) error("Не удалось сохранить историю задач.")
-            }
+            java.nio.file.Files.move(
+                temp.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            )
         } catch (error: Throwable) {
             temp.delete()
             throw error
