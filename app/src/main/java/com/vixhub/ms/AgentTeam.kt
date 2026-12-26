@@ -318,7 +318,7 @@ private fun extractAgentMemory(response: String): Pair<String, List<ParsedAgentM
         val char = response[index]
         if (inString) {
             if (escaped) escaped = false
-            else if (char == '\\\\') escaped = true
+            else if (char == '\\') escaped = true
             else if (char == '"') inString = false
         } else {
             when (char) {
