@@ -16,7 +16,7 @@ object SafeTerminalPolicy {
         require(raw.isNotBlank()) { "Введи команду." }
         require(raw.length <= 500) { "Команда слишком длинная." }
         require(raw.none { it in forbidden }) { "Shell-операторы, кавычки и подстановки запрещены." }
-        val tokens = raw.split(Regex("\\\\s+")).filter { it.isNotBlank() }
+        val tokens = raw.split(Regex("\\s+")).filter { it.isNotBlank() }
         val executable = tokens.firstOrNull() ?: error("Пустая команда.")
         val args = tokens.drop(1)
         require(executable in setOf("pwd", "ls", "cat", "wc")) {
