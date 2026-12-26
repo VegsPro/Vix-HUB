@@ -51,7 +51,7 @@ object AgentTeamStore {
     }
 }
 
-data class AgentRunEvent(val agent: String, val message: String, val timestamp: Long = System.currentTimeMillis())
+data class AgentFileChange(val path: String, val content: String)\ndata class AgentRunEvent(val agent: String, val message: String, val timestamp: Long = System.currentTimeMillis())
 data class AgentRunState(
     val running: Boolean = false, val project: String = "", val task: String = "",
     val stage: String = "Ожидание задачи", val events: List<AgentRunEvent> = emptyList(),
@@ -92,7 +92,7 @@ object AgentTeamRunner {
                 log(boss.name, "Формирую план задачи…")
                 val plan = ask(boss, "Проект: $project\nЗадача пользователя:\n$task\n\nСоставь план и сформулируй ожидаемый результат для каждого специалиста. Не утверждай, что можешь напрямую менять файлы или запускать тесты.")
                 log(boss.name, "План готов. Передаю работу специалистам.")
-                val outputs = mutableListOf<Pair<AgentProfile, String>>()
+                val outputs = mutableListOf<Pair<AgentProfile, String>>()\n                var proposedChanges = emptyList<AgentFileChange>()
                 specialists.forEach { specialist ->
                     currentCoroutineContext().ensureActive()
                     log(specialist.name, "Работаю над своей частью…")
@@ -104,7 +104,7 @@ object AgentTeamRunner {
                 log(boss.name, "Проверяю результаты и собираю общий ответ…")
                 val reports = outputs.joinToString("\n\n") { (agent, output) -> "=== ${agent.name} / ${agent.role} ===\n$output" }
                 val final = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\nСобери итог, решения, риски и следующие шаги. Укажи, что реально не выполнялось: изменение файлов и запуск тестов.")
-                mutableState.value = mutableState.value.copy(running = false, stage = "Команда завершила работу", result = final)
+                mutableState.value = mutableState.value.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges)
             } catch (cancelled: CancellationException) {
                 mutableState.value = mutableState.value.copy(running = false, stage = "Задача остановлена")
                 throw cancelled
@@ -115,3 +115,28 @@ object AgentTeamRunner {
     }
     @Synchronized fun stop() { activeJob?.cancel(); activeJob = null }
 }
+    private fun parseFileChanges(response: String): List<AgentFileChange> {
+        val marker = "VIXHUB_FILES_JSON"
+        val start = response.indexOf(marker)
+        if (start < 0) return emptyList()
+        var raw = response.substring(start + marker.length).trim()
+        if (raw.startsWith("```")) {
+            raw = raw.substringAfter('\n', raw).substringBeforeLast("```").trim()
+        }
+        val jsonStart = raw.indexOf('{')
+        val jsonEnd = raw.lastIndexOf('}')
+        if (jsonStart < 0 || jsonEnd <= jsonStart) return emptyList()
+        return runCatching {
+            val files = JSONObject(raw.substring(jsonStart, jsonEnd + 1)).optJSONArray("files") ?: JSONArray()
+            (0 until minOf(files.length(), 20)).mapNotNull { index ->
+                val item = files.optJSONObject(index) ?: return@mapNotNull null
+                val path = item.optString("path").trim().replace('\\\\', '/')
+                val content = item.optString("content")
+                val parts = path.split('/')
+                if (path.isBlank() || path.startsWith('/') || path.length > 240 ||
+                    parts.any { it == ".." || it.isBlank() } || content.length > 256 * 1024) null
+                else AgentFileChange(path, content)
+            }
+        }.getOrDefault(emptyList())
+    }
+
