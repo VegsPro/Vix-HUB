@@ -1,12 +1,18 @@
 package com.vixhub.ms
 
 import android.content.SharedPreferences
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +86,21 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var backgroundStatus by remember(projectName) { mutableStateOf("") }
+    var pendingTaskForPermission by remember(projectName) { mutableStateOf("") }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pendingTask = pendingTaskForPermission
+        pendingTaskForPermission = ""
+        if (pendingTask.isNotBlank()) {
+            runCatching { AgentTeamWorkManager.enqueue(context, projectName, pendingTask) }
+                .onSuccess {
+                    backgroundStatus = if (granted) "Задача запущена в фоне. Уведомления включены."
+                    else "Задача запущена в фоне. Уведомления запрещены в настройках Android."
+                }
+                .onFailure { backgroundStatus = "Не удалось запустить: " + (it.message ?: "ошибка") }
+        }
+    }
     var memoryEntries by remember(projectName) { mutableStateOf(AgentMemoryStore.load(prefs, projectName)) }
     var memoryTitle by remember(projectName) { mutableStateOf("") }
     var memoryContent by remember(projectName) { mutableStateOf("") }
@@ -235,15 +256,17 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             Button(onClick = {
                 applyStatus = ""
                 AgentTeamStore.save(prefs, projectName, profiles)
-                runCatching {
-                    AgentTeamWorkManager.enqueue(context, projectName, task)
-                }.onSuccess {
-                    backgroundStatus = "Задача поставлена в очередь фонового выполнения."
-                }.onFailure {
-                    backgroundStatus = "Не удалось запустить: ${it.message ?: "ошибка"}"
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    pendingTaskForPermission = task
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    runCatching { AgentTeamWorkManager.enqueue(context, projectName, task) }
+                        .onSuccess { backgroundStatus = "Задача поставлена в очередь фонового выполнения." }
+                        .onFailure { backgroundStatus = "Не удалось запустить: " + (it.message ?: "ошибка") }
                 }
             }, enabled = !visibleRunState.running && projectName.isNotBlank() &&
-                task.isNotBlank() && task.length <= 7000) {
+                task.isNotBlank() && task.toByteArray(Charsets.UTF_8).size <= 8 * 1024) {
                 Text("Запустить команду")
             }
             Spacer(Modifier.width(8.dp))
@@ -251,8 +274,8 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 Text("Остановить")
             }
         }
-        if (task.length > 7000) {
-            Text("Слишком длинная задача: сократи описание до 7000 символов.", color = Color(0xFFE59B8D), fontSize = 10.sp)
+        if (task.toByteArray(Charsets.UTF_8).size > 8 * 1024) {
+            Text("Слишком длинная задача: лимит фонового задания 8 КБ в UTF-8.", color = Color(0xFFE59B8D), fontSize = 10.sp)
         }
         if (backgroundStatus.isNotBlank()) {
             Text(backgroundStatus, color = TeamMuted, fontSize = 10.sp)
