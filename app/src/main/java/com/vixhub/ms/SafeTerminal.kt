@@ -3,27 +3,21 @@ package com.vixhub.ms
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 data class TerminalResult(val command: String, val exitCode: Int, val output: String, val timedOut: Boolean = false)
 
 object SafeTerminalPolicy {
-    private val forbidden = Regex("""[;&|<>\x24\x60\n\r]""")
+    private val forbidden = charArrayOf(';', '&', '|', '<', '>', '$', '`', '\\', '\'', '"', '\n', '\r')
 
     fun parse(command: String): List<String> {
         val raw = command.trim()
         require(raw.isNotBlank()) { "Введи команду." }
         require(raw.length <= 500) { "Команда слишком длинная." }
-        require(!forbidden.containsMatchIn(raw)) {
-            "Операторы shell, подстановки и перенаправления запрещены. Введи одну команду без цепочек."
-        }
-        val tokens = Regex("""[^\"\\s]+|\"[^\"]*\"|'[^']*'""").findAll(raw).map {
-            it.value.removeSurrounding("\"").removeSurrounding("'")
-        }.toList()
-            it.value.removeSurrounding("\"").removeSurrounding("'")
-        }.toList()
-        require(tokens.isNotEmpty()) { "Пустая команда." }
-        val executable = tokens.first()
+        require(raw.none { it in forbidden }) { "Shell-операторы, кавычки и подстановки запрещены." }
+        val tokens = raw.split(Regex("\\\\s+")).filter { it.isNotBlank() }
+        val executable = tokens.firstOrNull() ?: error("Пустая команда.")
         val args = tokens.drop(1)
         require(executable in setOf("pwd", "ls", "cat", "wc")) {
             "Команда '$executable' пока не разрешена."
@@ -43,15 +37,14 @@ object SafeTerminalPolicy {
                     "wc разрешён только для файлов внутри проекта."
                 }
             }
-
         }
         return tokens
     }
 
     private fun safeRelativePath(value: String): Boolean {
         if (value.isBlank() || value.startsWith("/") || value.startsWith("-") ||
-            value.contains(":") || value.contains("\\") || value.contains("~")) return false
-        val parts = value.split("/")
+            value.contains(":") || value.contains("~")) return false
+        val parts = value.split('/')
         return parts.none { it.isBlank() || it == "." || it == ".." }
     }
 }
@@ -68,13 +61,13 @@ class SafeTerminal(private val projectStore: ProjectFileStore) {
                 else -> emptyList()
             }
             pathArgs.forEach { relative ->
-                val resolved = java.io.File(root, relative).canonicalFile
+                val resolved = File(root, relative).canonicalFile
                 require(resolved.toPath().startsWith(root.toPath())) {
                     "Путь через символическую ссылку выходит за пределы проекта."
                 }
             }
             withTimeout(timeoutMs + 1_000) {
-                val outputFile = java.io.File.createTempFile("vix-terminal-", ".log")
+                val outputFile = File.createTempFile("vix-terminal-", ".log")
                 val process = ProcessBuilder(args).directory(root).redirectErrorStream(true)
                     .redirectOutput(outputFile).start()
                 try {
@@ -86,7 +79,7 @@ class SafeTerminal(private val projectStore: ProjectFileStore) {
                     } else {
                         val bytes = outputFile.inputStream().use { it.readNBytes(32 * 1024 + 1) }
                         val output = String(bytes, Charsets.UTF_8).let {
-                            if (bytes.size > 32 * 1024) it.take(32 * 1024) + "\n… вывод обрезан (32 КБ)" else it
+                            if (bytes.size > 32 * 1024) it.take(32 * 1024) + "\\n… вывод обрезан (32 КБ)" else it
                         }
                         TerminalResult(command, process.exitValue(), output.ifBlank { "(нет вывода)" })
                     }
