@@ -141,18 +141,22 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 color = TeamMuted, fontSize = 11.sp)
             visibleRunState.pendingChanges.forEach { change ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                    val previousContent = runCatching { fileStore.read(projectName, change.path) }.getOrNull()
+                    val existingFile = runCatching { fileStore.exists(projectName, change.path) }.getOrDefault(false)
+                    val previousContent = if (existingFile) runCatching { fileStore.read(projectName, change.path) }.getOrNull() else null
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = change.path in approvedPaths, onCheckedChange = { checked ->
                             approvedPaths = if (checked) approvedPaths + change.path else approvedPaths - change.path
                         })
                         Text(change.path, color = TeamPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Text(if (previousContent == null) "НОВЫЙ ФАЙЛ" else "ИЗМЕНЕНИЕ СУЩЕСТВУЮЩЕГО ФАЙЛА",
+                    Text(if (!existingFile) "НОВЫЙ ФАЙЛ" else "ИЗМЕНЕНИЕ СУЩЕСТВУЮЩЕГО ФАЙЛА",
                         color = TeamGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     if (previousContent != null) {
                         Text("Было: " + previousContent.take(180).let { if (previousContent.length > 180) "$it…" else it },
                             color = TeamMuted, fontSize = 10.sp, maxLines = 3)
+                    } else if (existingFile) {
+                        Text("Предыдущая версия слишком большая или недоступна для предпросмотра.",
+                            color = TeamMuted, fontSize = 10.sp)
                     }
                     Text("Будет: " + change.content.take(180).let { if (change.content.length > 180) "$it…" else it },
                         color = TeamPaper, fontSize = 10.sp, maxLines = 3)
