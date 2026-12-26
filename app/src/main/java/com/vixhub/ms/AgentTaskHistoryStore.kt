@@ -36,7 +36,8 @@ internal object AgentTaskHistoryStore {
     }
 
     private fun clean(value: String, limit: Int): String = value
-        .replace(Regex("""(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret|authorization)(\s*[=:]\s*["']?)[^\s"',}]+"""), "$1$2[REDACTED]")
+        .replace(Regex("""(?i)(authorization\s*[:=]\s*)(?:Bearer\s+)?[^\s"',}]+"""), "$1[REDACTED]")
+        .replace(Regex("""(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret)(\s*[=:]\s*["']?)[^\s"',}]+"""), "$1$2[REDACTED]")
         .replace(Regex("""(?i)Bearer\s+[A-Za-z0-9._~+/-]+=*"""), "Bearer [REDACTED]")
         .replace(Regex("""\b(ghp_|github_pat_|sk-|AIza)[A-Za-z0-9_-]{10,}"""), "[REDACTED]")
         .take(limit)
