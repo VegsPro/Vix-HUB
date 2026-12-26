@@ -141,8 +141,8 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             }
             Button(onClick = {
                 val result = runCatching {
-                    runState.pendingChanges.forEach { fileStore.write(projectName, it.path, it.content) }
-                    "Сохранено файлов: ${runState.pendingChanges.size}"
+                    visibleRunState.pendingChanges.forEach { fileStore.write(projectName, it.path, it.content) }
+                    "Сохранено файлов: ${visibleRunState.pendingChanges.size}"
                 }
                 applyStatus = result.getOrElse { "Ошибка записи: ${it.message}" }
             }, enabled = applyStatus.isBlank()) { Text("Подтвердить и записать файлы") }
