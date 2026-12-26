@@ -65,10 +65,23 @@ class SafeTerminal(private val projectStore: ProjectFileStore) {
     suspend fun execute(project: String, command: String, timeoutMs: Long = 15_000): TerminalResult =
         withContext(Dispatchers.IO) {
             val args = SafeTerminalPolicy.parse(command)
-            val root = projectStore.projectDirectory(project)
+            val root = projectStore.projectDirectory(project).canonicalFile
             require(root.isDirectory) { "Папка проекта не найдена." }
+            val pathArgs = when (args.first()) {
+                "cat", "wc" -> args.drop(1).filterNot { it in setOf("-l", "-w", "-c") }
+                "ls" -> args.drop(1).filterNot { it in setOf("-a", "-l", "-la", "-al") }
+                else -> emptyList()
+            }
+            pathArgs.forEach { relative ->
+                val resolved = java.io.File(root, relative).canonicalFile
+                require(resolved.toPath().startsWith(root.toPath())) {
+                    "Путь через символическую ссылку выходит за пределы проекта."
+                }
+            }
             withTimeout(timeoutMs + 1_000) {
-                val process = ProcessBuilder(args).directory(root).redirectErrorStream(true).start()
+                val outputFile = java.io.File.createTempFile("vix-terminal-", ".log")
+                val process = ProcessBuilder(args).directory(root).redirectErrorStream(true)
+                    .redirectOutput(outputFile).start()
                 try {
                     val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
                     if (!finished) {
@@ -76,14 +89,15 @@ class SafeTerminal(private val projectStore: ProjectFileStore) {
                         if (!process.waitFor(300, TimeUnit.MILLISECONDS)) process.destroyForcibly()
                         TerminalResult(command, -1, "Команда остановлена: превышено ограничение " + (timeoutMs / 1000) + " сек.", true)
                     } else {
-                        val bytes = process.inputStream.use { it.readNBytes(32 * 1024 + 1) }
+                        val bytes = outputFile.inputStream().use { it.readNBytes(32 * 1024 + 1) }
                         val output = String(bytes, Charsets.UTF_8).let {
-                            if (it.length > 32 * 1024) it.take(32 * 1024) + "\n… вывод обрезан (32 КБ)" else it
+                            if (bytes.size > 32 * 1024) it.take(32 * 1024) + "\n… вывод обрезан (32 КБ)" else it
                         }
                         TerminalResult(command, process.exitValue(), output.ifBlank { "(нет вывода)" })
                     }
                 } finally {
                     if (process.isAlive) process.destroyForcibly()
+                    outputFile.delete()
                 }
             }
         }
