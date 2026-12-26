@@ -1,0 +1,155 @@
+package com.vixhub.ms
+
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+data class GitHubRepositoryInfo(
+    val fullName: String,
+    val defaultBranch: String,
+    val isPrivate: Boolean
+)
+
+data class GitHubTreeEntry(val path: String, val size: Long, val sha: String)
+
+object GitHubRepoClient {
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    private fun validateRepo(fullName: String): String {
+        val value = fullName.trim()
+        require(Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(value)) {
+            "Укажи репозиторий в формате owner/repository"
+        }
+        return value
+    }
+
+    private fun enc(value: String): String =
+        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+    private suspend fun request(
+        url: String,
+        token: String,
+        method: String = "GET",
+        payload: JSONObject? = null
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "VixHub-Android")
+        if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
+        if (method == "PUT") {
+            val body = (payload ?: JSONObject()).toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+            builder.put(body)
+        } else builder.get()
+
+        suspendCancellableCoroutine { continuation ->
+            val call = http.newCall(builder.build())
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    try {
+                        val json = response.use {
+                            val raw = it.body?.string().orEmpty()
+                            if (!it.isSuccessful) error("GitHub HTTP ${it.code}: ${raw.take(500)}")
+                            if (raw.isBlank()) JSONObject() else JSONObject(raw)
+                        }
+                        if (continuation.isActive) continuation.resume(json)
+                    } catch (e: Throwable) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    }
+                }
+            })
+        }
+    }
+
+    suspend fun repository(fullName: String, token: String): GitHubRepositoryInfo {
+        val repo = validateRepo(fullName)
+        val json = request("https://api.github.com/repos/$repo", token)
+        return GitHubRepositoryInfo(
+            fullName = json.optString("full_name", repo),
+            defaultBranch = json.optString("default_branch", "main"),
+            isPrivate = json.optBoolean("private", false)
+        )
+    }
+
+    suspend fun tree(fullName: String, branch: String, token: String): List<GitHubTreeEntry> {
+        val repo = validateRepo(fullName)
+        require(branch.isNotBlank()) { "Укажи ветку репозитория" }
+        val json = request("https://api.github.com/repos/$repo/git/trees/${enc(branch)}?recursive=1", token)
+        val entries = json.optJSONArray("tree") ?: org.json.JSONArray()
+        return (0 until entries.length()).mapNotNull { index ->
+            val item = entries.optJSONObject(index) ?: return@mapNotNull null
+            if (item.optString("type") != "blob") return@mapNotNull null
+            val path = item.optString("path")
+            if (path.isBlank() || path.startsWith("/") || path.split('/').any { it == ".." }) return@mapNotNull null
+            GitHubTreeEntry(path, item.optLong("size"), item.optString("sha"))
+        }
+    }
+
+    suspend fun readTextFile(fullName: String, branch: String, path: String, token: String): String {
+        val repo = validateRepo(fullName)
+        require(path.isNotBlank() && !path.startsWith("/") && path.split('/').none { it == ".." }) {
+            "Некорректный путь файла"
+        }
+        val encodedPath = path.split('/').joinToString("/") { enc(it) }
+        val json = request("https://api.github.com/repos/$repo/contents/$encodedPath?ref=${enc(branch)}", token)
+        require(json.optString("encoding") == "base64") { "GitHub вернул неподдерживаемый формат файла: $path" }
+        val encoded = json.optString("content").replace("\n", "")
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        require(bytes.size <= 256 * 1024) { "Файл слишком большой для редактора: $path" }
+        require(bytes.none { it == 0.toByte() }) { "Бинарный файл пропущен: $path" }
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    suspend fun commitTextFile(
+        fullName: String,
+        branch: String,
+        path: String,
+        content: String,
+        token: String,
+        message: String
+    ): String {
+        require(token.isNotBlank()) { "Для записи в GitHub нужен Personal Access Token" }
+        require(content.toByteArray(Charsets.UTF_8).size <= 256 * 1024) { "Файл больше 256 КБ" }
+        val repo = validateRepo(fullName)
+        val encodedPath = path.split('/').joinToString("/") { enc(it) }
+        val url = "https://api.github.com/repos/$repo/contents/$encodedPath"
+        val existing = runCatching { request("$url?ref=${enc(branch)}", token) }.getOrNull()
+        val payload = JSONObject()
+            .put("message", message.take(200))
+            .put("content", Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
+            .put("branch", branch)
+        existing?.optString("sha")?.takeIf { it.isNotBlank() }?.let { payload.put("sha", it) }
+        val result = request(url, token, "PUT", payload)
+        return result.optJSONObject("commit")?.optString("sha").orEmpty()
+    }
+
+    fun isTextCandidate(path: String): Boolean {
+        val ext = path.substringAfterLast('.', "").lowercase()
+        return ext in setOf(
+            "kt", "kts", "java", "xml", "json", "md", "txt", "yml", "yaml", "gradle",
+            "properties", "toml", "js", "ts", "tsx", "jsx", "css", "html", "py", "sh",
+            "sql", "csv", "svg", "pro", "gitignore"
+        ) || path.substringAfterLast('/') in setOf("Dockerfile", "Makefile", ".gitignore")
+    }
+}
