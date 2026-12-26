@@ -411,6 +411,13 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                     Text(event.message, color = TeamMuted, fontSize = 11.sp)
                 }
             }
+            if (visibleRunState.streamingText.isNotBlank()) item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text("ОТВЕТ ${visibleRunState.streamingAgent.uppercase()} · ПЕЧАТАЕТСЯ",
+                        color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(visibleRunState.streamingText, color = TeamPaper, fontSize = 12.sp)
+                }
+            }
             if (visibleRunState.result.isNotBlank()) item {
                 Spacer(Modifier.height(8.dp))
                 Text("ИТОГ BOSS", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
