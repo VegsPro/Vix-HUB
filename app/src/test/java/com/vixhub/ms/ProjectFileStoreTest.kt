@@ -35,6 +35,23 @@ class ProjectFileStoreTest {
     }
 
     @Test
+    fun snapshotRedactsCredentialsAndSkipsLocalSecrets() {
+        val root = Files.createTempDirectory("vixhub-snapshot").toFile()
+        try {
+            val store = ProjectFileStore(root)
+            store.ensureProject("demo")
+            store.write("demo", "src/Config.kt", "val apiKey = \"ghp_exampleSecretToken123456789\"")
+            store.write("demo", "local.properties", "sdk.dir=/private/path")
+            val snapshot = store.snapshot("demo")
+            assertFalse(snapshot.contains("ghp_exampleSecretToken123456789"))
+            assertFalse(snapshot.contains("/private/path"))
+            assertEquals(true, snapshot.contains("[REDACTED]"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun createsFoldersAndListsDirectoriesBeforeFiles() {
         val root = Files.createTempDirectory("vixhub-listing").toFile()
         try {
