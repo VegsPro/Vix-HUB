@@ -77,13 +77,45 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var terminalError by remember(projectName) { mutableStateOf("") }
     var showTerminalConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var memoryEntries by remember(projectName) { mutableStateOf(AgentMemoryStore.load(prefs, projectName)) }
+    var memoryTitle by remember(projectName) { mutableStateOf("") }
+    var memoryContent by remember(projectName) { mutableStateOf("") }
+    LaunchedEffect(visibleRunState.runId, visibleRunState.running, visibleRunState.result) {
+        if (!visibleRunState.running && visibleRunState.result.isNotBlank()) {
+            memoryEntries = AgentMemoryStore.load(prefs, projectName)
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
         Text("PROJECT TEAM", color = TeamMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(6.dp))
         Text("Команда агентов", color = TeamPaper, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text(if (projectName.isBlank()) "Сначала выбери проект в Workspace" else "Проект: $projectName",
-            color = TeamMuted, fontSize = 12.sp)
+        Text("Проект: $projectName", color = TeamMuted, fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+        Text("ПАМЯТЬ ПРОЕКТА · ${memoryEntries.size}", color = TeamMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        OutlinedTextField(memoryTitle, { memoryTitle = it }, Modifier.fillMaxWidth(),
+            label = { Text("Короткая заметка / решение") }, singleLine = true)
+        OutlinedTextField(memoryContent, { memoryContent = it }, Modifier.fillMaxWidth(),
+            label = { Text("Что команде важно помнить") }, minLines = 2, maxLines = 3)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                AgentMemoryStore.add(prefs, projectName, "note", memoryTitle, memoryContent)
+                memoryTitle = ""; memoryContent = ""
+                memoryEntries = AgentMemoryStore.load(prefs, projectName)
+            }, enabled = memoryTitle.isNotBlank() && memoryContent.isNotBlank()) { Text("Сохранить заметку") }
+        }
+        memoryEntries.takeLast(4).asReversed().forEach { entry ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("[${entry.type}] ${entry.title}", Modifier.weight(1f), color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = {
+                        AgentMemoryStore.remove(prefs, projectName, entry.id)
+                        memoryEntries = AgentMemoryStore.load(prefs, projectName)
+                    }) { Text("Удалить") }
+                }
+                Text(entry.content, color = TeamMuted, fontSize = 10.sp, maxLines = 3)
+            }
+        }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("СОСТАВ КОМАНДЫ", color = TeamMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
