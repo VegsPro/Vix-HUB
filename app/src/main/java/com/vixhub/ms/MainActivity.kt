@@ -101,8 +101,8 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
         }
         when (page) {
             Page.WORKSPACE -> Workspace(projects, onNew = { showNew = true }, onOpen = { name -> selectedProject = name; page = Page.FILES })
-            Page.FILES -> ProjectFilesPage(selectedProject, projectFiles)
-            Page.CLOUD -> VixCloudPage(cloudKeyStore)
+            Page.FILES -> LocalProjectBrowserPage(selectedProject, projectFiles)
+            Page.CLOUD -> VixCloudBrowserPage(cloudKeyStore)
             Page.AGENTS -> AgentsPage(selectedProject, store, projectFiles, provider, endpoint, model, keyStore.read())
             Page.CHAT -> ChatPage(prompt, { prompt = it }, answer, busy, provider, model, onSend = {
                 if (prompt.isNotBlank() && !busy) {
