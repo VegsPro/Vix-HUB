@@ -30,8 +30,8 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var newAgentName by remember { mutableStateOf("") }
     var newAgentRole by remember { mutableStateOf("") }
     var newAgentInstructions by remember { mutableStateOf("") }
-    val runState by AgentTeamRunner.state.collectAsState()
-    val visibleRunState = if (runState.project == projectName) runState else AgentRunState()
+    val runStates by AgentTeamRunner.states.collectAsState()
+    val visibleRunState = runStates[projectName] ?: AgentRunState(project = projectName)
     var applyStatus by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
@@ -128,7 +128,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 Text("Запустить команду")
             }
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { AgentTeamRunner.stop() }, enabled = visibleRunState.running) {
+            OutlinedButton(onClick = { AgentTeamRunner.stop(projectName) }, enabled = visibleRunState.running) {
                 Text("Остановить")
             }
         }
