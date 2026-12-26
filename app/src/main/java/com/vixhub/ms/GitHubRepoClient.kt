@@ -151,10 +151,11 @@ object GitHubRepoClient {
         val lower = path.lowercase()
         val name = path.substringAfterLast('/')
         if (lower.split('/').any { it in setOf(".git", "build", "node_modules", ".gradle") }) return false
-        if (name in setOf("local.properties", "keystore.properties") ||
+        if (name in setOf("local.properties", "keystore.properties", "gradle.properties", "google-services.json", ".npmrc", ".pypirc", ".netrc", ".git-credentials", "id_rsa", "id_ed25519") ||
             lower.endsWith(".keystore") || lower.endsWith(".jks") || lower.endsWith(".pem") ||
             lower.endsWith(".p12") || lower.endsWith(".pfx") || name.startsWith(".env") ||
-            lower.contains("secret") || lower.contains("credential")) return false
+            lower.contains("secret") || lower.contains("credential") || lower.contains("token") ||
+            lower.contains("api_key") || lower.contains("apikey") || lower.contains("service-account")) return false
         val ext = path.substringAfterLast('.', "").lowercase()
         return ext in setOf(
             "kt", "kts", "java", "xml", "json", "md", "txt", "yml", "yaml", "gradle",
