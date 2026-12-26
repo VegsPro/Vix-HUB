@@ -6,7 +6,9 @@ VixHub is an Android AI development workspace built around local projects, confi
 
 - Android application ID: `com.vixhub.ms`
 - Kotlin + Jetpack Compose
-- Local project workspaces with a file browser and editor
+- Local project workspaces with a file browser, text/code editor, image preview and external document opening
+- Unified local and Vix Cloud file browsing for text/code, images and documents (documents open through compatible Android apps)
+- Password entry for protected Vix Cloud folders using the server's X-Folder-Key header and key query parameter
 - Encrypted API credentials using Android Keystore
 - OpenAI-compatible, Anthropic Messages and Google Gemini request adapters with SSE streaming responses
 - Provider-specific model discovery for OpenAI-compatible, Anthropic and Gemini endpoints, with selectable model IDs in Settings
@@ -31,7 +33,7 @@ VixHub is an Android AI development workspace built around local projects, confi
 - Sensitive and signing-related paths are excluded from AI proposals, local batch apply, repository sync and GitHub commits
 - Restricted local read-only terminal with per-command confirmation, bounded runtime/output and project-path checks
 - Coder can propose structured terminal commands; unsupported or unsafe commands are discarded and each proposal requires a separate user confirmation
-- Vix Cloud storage API adapter without embedded server credentials; this is not a remote code-execution backend
+- Vix Cloud storage API adapter without embedded server credentials; protected folder keys are supplied by the user and kept in memory for the active folder; this is not a remote code-execution backend
 
 ## Verification status
 
@@ -55,7 +57,7 @@ A debug APK build is enabled following the user's explicit authorization. The wo
 - Android SDK 35
 - Gradle 8.9
 
-The debug APK output path is:
+The current source version is 0.4.0 (versionCode 4). The debug APK output path is:
 
 `app/build/outputs/apk/debug/app-debug.apk`
 
