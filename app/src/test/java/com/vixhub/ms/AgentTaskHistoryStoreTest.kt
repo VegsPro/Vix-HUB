@@ -23,12 +23,22 @@ class AgentTaskHistoryStoreTest {
                 task = "Create a screen",
                 status = "completed",
                 stage = "Готово",
-                result = "Экран подготовлен"
+                result = "Экран подготовлен",
+                pendingChanges = listOf(AgentFileChange(
+                    path = "src/Main.kt",
+                    content = "fun main() = Unit",
+                    originalContent = "",
+                    existedAtProposal = false,
+                    baselineCaptured = true
+                )),
+                pendingCommands = listOf(AgentCommandProposal("pwd", "Проверить корень проекта"))
             ))
             val loaded = AgentTaskHistoryStore.list(root, "demo")
             assertEquals(1, loaded.size)
             assertEquals("completed", loaded.single().status)
             assertEquals("Экран подготовлен", loaded.single().result)
+            assertEquals("src/Main.kt", loaded.single().pendingChanges.single().path)
+            assertEquals("pwd", loaded.single().pendingCommands.single().command)
             assertTrue(AgentTaskHistoryStore.list(root, "other").isEmpty())
         } finally {
             root.deleteRecursively()
