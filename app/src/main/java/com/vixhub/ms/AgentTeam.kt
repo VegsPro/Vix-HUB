@@ -173,7 +173,7 @@ object AgentTeamRunner {
                 """.trimIndent() else ""
                 val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}\n\nДолговременная память проекта:\n$projectMemory\n\nКонтекст локального проекта:\n$workspaceContext" + codingContract + "\n\n$input"
                 val streamed = StringBuilder()
-                return try {
+                val response = try {
                     AiGateway.chat(
                         p.provider.ifBlank { fallbackProvider },
                         p.endpoint.ifBlank { fallbackEndpoint },
@@ -194,6 +194,9 @@ object AgentTeamRunner {
                         update(project, current.copy(streamingAgent = "", streamingText = ""))
                     }
                 }
+                // Persist a short, user-visible response excerpt for the per-agent activity panel.
+                log(p.name, "Ответ модели: " + response.take(1100))
+                response
             }
             try {
                 val boss = profiles.firstOrNull { it.id == "boss" && it.enabled }
