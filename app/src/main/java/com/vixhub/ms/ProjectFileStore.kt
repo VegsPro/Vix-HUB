@@ -58,8 +58,10 @@ class ProjectFileStore(private val filesDir: File) {
                     val lower = relative.lowercase()
                     val name = child.name.lowercase()
                     val ext = child.name.substringAfterLast('.', "").lowercase()
-                    if (name in setOf("local.properties", "keystore.properties") ||
+                    if (name in setOf("local.properties", "keystore.properties", "gradle.properties", "google-services.json", ".npmrc", ".pypirc", ".netrc", ".git-credentials", "id_rsa", "id_ed25519") ||
                         lower.contains("/secrets/") || name.startsWith(".env") ||
+                        lower.contains("secret") || lower.contains("credential") || lower.contains("token") ||
+                        lower.contains("api_key") || lower.contains("apikey") || lower.contains("service-account") ||
                         lower.endsWith(".keystore") || lower.endsWith(".jks") || lower.endsWith(".pem") ||
                         lower.endsWith(".p12") || lower.endsWith(".pfx") ||
                         ext !in allowedExtensions || child.length() > 12 * 1024) return@forEach
