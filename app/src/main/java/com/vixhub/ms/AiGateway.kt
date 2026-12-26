@@ -42,6 +42,82 @@ object AiGateway {
         }
     }
 
+    suspend fun listModels(provider: String, baseUrl: String, apiKey: String): List<String> =
+        withContext(Dispatchers.IO) {
+            val json = when {
+                provider.contains("anthropic", true) -> {
+                    require(apiKey.isNotBlank()) { "Для Anthropic нужен API key" }
+                    val root = if (baseUrl.isBlank()) "https://api.anthropic.com" else baseUrl.trimEnd('/')
+                    validateEndpoint(root)
+                    executeGet("$root/v1/models", mapOf(
+                        "x-api-key" to apiKey,
+                        "anthropic-version" to "2023-06-01"
+                    ))
+                }
+                provider.contains("gemini", true) || provider.contains("google", true) -> {
+                    require(apiKey.isNotBlank()) { "Для Gemini нужен API key" }
+                    val root = if (baseUrl.isBlank()) "https://generativelanguage.googleapis.com" else baseUrl.trimEnd('/')
+                    validateEndpoint(root)
+                    executeGet("$root/v1beta/models", mapOf("x-goog-api-key" to apiKey))
+                }
+                else -> {
+                    validateEndpoint(baseUrl)
+                    val headers = if (apiKey.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer $apiKey")
+                    executeGet(baseUrl.trimEnd('/') + "/models", headers)
+                }
+            }
+            parseModelIds(provider, json)
+        }
+
+    internal fun parseModelIds(provider: String, json: JSONObject): List<String> {
+        val gemini = provider.contains("gemini", true) || provider.contains("google", true)
+        val items = if (gemini) json.optJSONArray("models") else json.optJSONArray("data")
+        val ids = (0 until (items?.length() ?: 0)).mapNotNull { index ->
+            val item = items?.optJSONObject(index) ?: return@mapNotNull null
+            if (gemini) {
+                val methods = item.optJSONArray("supportedGenerationMethods") ?: JSONArray()
+                val canGenerate = (0 until methods.length()).any {
+                    methods.optString(it) == "generateContent" ||
+                        methods.optString(it) == "streamGenerateContent"
+                }
+                if (!canGenerate) return@mapNotNull null
+                item.optString("name").removePrefix("models/").takeIf { it.isNotBlank() }
+            } else {
+                item.optString("id").takeIf { it.isNotBlank() }
+            }
+        }
+        return ids.distinct().sorted().take(100)
+    }
+
+    private suspend fun executeGet(url: String, headers: Map<String, String> = emptyMap()): JSONObject {
+        val request = Request.Builder().url(url).get()
+            .header("Accept", "application/json")
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .build()
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    try {
+                        val json = response.use {
+                            val raw = it.body?.string().orEmpty()
+                            if (!it.isSuccessful) error("HTTP ${it.code}: ${raw.take(500)}")
+                            JSONObject(raw)
+                        }
+                        if (continuation.isActive) continuation.resume(json)
+                    } catch (error: Throwable) {
+                        if (continuation.isActive) continuation.resumeWithException(error)
+                    }
+                }
+            })
+        }
+    }
+
     private fun validateEndpoint(value: String) {
         val uri = runCatching { java.net.URI(value) }.getOrNull()
         val host = uri?.host.orEmpty()
