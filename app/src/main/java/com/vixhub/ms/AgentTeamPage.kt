@@ -43,7 +43,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("СОСТАВ КОМАНДЫ", color = TeamMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { showAddAgent = true }) { Text("＋ Агент") }
+            TextButton(onClick = { showAddAgent = true }, enabled = projectName.isNotBlank()) { Text("＋ Агент") }
             TextButton(onClick = { showSettings = !showSettings }) {
                 Text(if (showSettings) "Скрыть настройки" else "Настроить роли")
             }
@@ -84,6 +84,13 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                             AgentTeamStore.save(prefs, projectName, profiles)
                             SecretStore(prefs, agentKeyAlias(projectName, p.id)).write(apiKey.trim())
                         }) { Text("Сохранить роль") }
+                        if (p.id.startsWith("custom_")) {
+                            TextButton(onClick = {
+                                profiles = profiles.filterNot { it.id == p.id }
+                                AgentTeamStore.save(prefs, projectName, profiles)
+                                SecretStore(prefs, agentKeyAlias(projectName, p.id)).write("")
+                            }) { Text("Удалить агента") }
+                        }
                     }
                     HorizontalDivider(color = Color(0xFF29312B))
                 }
@@ -145,7 +152,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                     "Сохранено файлов: ${visibleRunState.pendingChanges.size}"
                 }
                 applyStatus = result.getOrElse { "Ошибка записи: ${it.message}" }
-            }, enabled = applyStatus.isBlank()) { Text("Подтвердить и записать файлы") }
+            }, enabled = !applyStatus.startsWith("Сохранено")) { Text("Подтвердить и записать файлы") }
             if (applyStatus.isNotBlank()) Text(applyStatus, color = TeamGreen, fontSize = 11.sp)
         }
         Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
