@@ -242,6 +242,24 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             }
         }
         Spacer(Modifier.height(12.dp))
+        if (visibleRunState.pendingCommands.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("КОМАНДЫ, ПРЕДЛОЖЕННЫЕ CODER", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("Агент не запускает их сам. Каждую команду нужно отдельно проверить и подтвердить.", color = TeamMuted, fontSize = 10.sp)
+            visibleRunState.pendingCommands.forEach { proposal ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Text(proposal.purpose, color = TeamPaper, fontSize = 11.sp)
+                    Text(proposal.command, color = TeamGreen, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                    TextButton(onClick = {
+                        terminalCommand = proposal.command
+                        terminalError = runCatching { SafeTerminalPolicy.parse(proposal.command); "" }
+                            .getOrElse { it.message ?: "Команда не разрешена." }
+                        if (terminalError.isBlank() && !terminalBusy) showTerminalConfirm = true
+                    }, enabled = !terminalBusy) { Text("Проверить и запросить разрешение") }
+                }
+                HorizontalDivider(color = Color(0xFF29312B))
+            }
+        }
         Text("ЛОКАЛЬНЫЙ ТЕРМИНАЛ", color = TeamMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         Text("Только чтение: pwd, ls, cat, wc. Одна команда за раз, без shell-операторов. Запуск всегда подтверждается вручную.", color = TeamMuted, fontSize = 10.sp)
         OutlinedTextField(value = terminalCommand, onValueChange = { terminalCommand = it; terminalError = "" },
