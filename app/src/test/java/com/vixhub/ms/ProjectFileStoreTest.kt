@@ -115,4 +115,47 @@ class ProjectFileStoreTest {
         }
     }
 
+
+    @Test
+    fun appliesMultipleFilesAsOneBatchAndCreatesRollbackForEach() {
+        val root = Files.createTempDirectory("vixhub-batch-apply").toFile()
+        try {
+            val store = ProjectFileStore(root)
+            store.write("demo", "a.txt", "old-a")
+            val ids = store.applyBatchWithRollback("demo", listOf(
+                ProjectApprovedChange("a.txt", "old-a", true, "new-a"),
+                ProjectApprovedChange("b.txt", "", false, "new-b")
+            ))
+            assertEquals(2, ids.size)
+            assertEquals("new-a", store.read("demo", "a.txt"))
+            assertEquals("new-b", store.read("demo", "b.txt"))
+            ids.forEach { store.rollback("demo", it) }
+            assertEquals("old-a", store.read("demo", "a.txt"))
+            assertFalse(store.exists("demo", "b.txt"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun batchPreflightPreventsPartialApplyWhenOneFileIsStale() {
+        val root = Files.createTempDirectory("vixhub-batch-stale").toFile()
+        try {
+            val store = ProjectFileStore(root)
+            store.write("demo", "a.txt", "old-a")
+            store.write("demo", "b.txt", "changed-outside")
+            val result = runCatching {
+                store.applyBatchWithRollback("demo", listOf(
+                    ProjectApprovedChange("a.txt", "old-a", true, "new-a"),
+                    ProjectApprovedChange("b.txt", "old-b", true, "new-b")
+                ))
+            }
+            assertFalse(result.isSuccess)
+            assertEquals("old-a", store.read("demo", "a.txt"))
+            assertEquals("changed-outside", store.read("demo", "b.txt"))
+            assertEquals(0, store.rollbackRecords("demo").size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
