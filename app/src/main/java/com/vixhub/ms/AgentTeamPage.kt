@@ -42,6 +42,11 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var showSyncConfirm by remember { mutableStateOf(false) }
     var repoStatus by remember { mutableStateOf("") }
     var repoBusy by remember { mutableStateOf(false) }
+    var terminalCommand by remember(projectName) { mutableStateOf("") }
+    var terminalOutput by remember(projectName) { mutableStateOf("") }
+    var terminalBusy by remember(projectName) { mutableStateOf(false) }
+    var terminalError by remember(projectName) { mutableStateOf("") }
+    var showTerminalConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
@@ -236,6 +241,27 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        Text("ЛОКАЛЬНЫЙ ТЕРМИНАЛ", color = TeamMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text("Только чтение: pwd, ls, cat, wc. Одна команда за раз, без shell-операторов. Запуск всегда подтверждается вручную.", color = TeamMuted, fontSize = 10.sp)
+        OutlinedTextField(value = terminalCommand, onValueChange = { terminalCommand = it; terminalError = "" },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Команда для " + projectName) },
+            placeholder = { Text("например: ls -la или cat README.md") }, singleLine = true, enabled = !terminalBusy)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                terminalError = runCatching { SafeTerminalPolicy.parse(terminalCommand); "" }
+                    .getOrElse { it.message ?: "Команда не разрешена." }
+                if (terminalError.isBlank()) showTerminalConfirm = true
+            }, enabled = projectName.isNotBlank() && terminalCommand.isNotBlank() && !terminalBusy) {
+                Text(if (terminalBusy) "Выполняется…" else "Проверить и запустить")
+            }
+            if (terminalBusy) { Spacer(Modifier.width(10.dp)); CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) }
+        }
+        if (terminalError.isNotBlank()) Text(terminalError, color = Color(0xFFE59B8D), fontSize = 11.sp)
+        if (terminalOutput.isNotBlank()) {
+            Text("ВЫВОД", color = TeamMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text(terminalOutput, color = TeamPaper, fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        }
         Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
         Text(visibleRunState.stage, color = TeamGreen, fontSize = 12.sp)
         if (visibleRunState.error.isNotBlank()) Text(visibleRunState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
@@ -252,8 +278,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 Text(visibleRunState.result, color = TeamPaper, fontSize = 12.sp)
             }
         }
-        Text("Команда анализирует локальные файлы и предлагает изменения. Терминальные команды и автоматический запуск тестов пока не подключены.",
-            color = TeamMuted, fontSize = 10.sp)
+        Text("Терминал работает только в папке выбранного проекта. Команды записи, установки пакетов, запуска скриптов и произвольный shell пока заблокированы.", color = TeamMuted, fontSize = 10.sp)
     }
 
     if (showAddAgent) {
@@ -286,6 +311,26 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 }) { Text("Добавить") }
             },
             dismissButton = { TextButton(onClick = { showAddAgent = false }) { Text("Отмена") } }
+        )
+    }
+    if (showTerminalConfirm) {
+        AlertDialog(onDismissRequest = { showTerminalConfirm = false },
+            title = { Text("Разрешить команду?") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Команда будет запущена внутри локальной папки проекта " + projectName + ".")
+                Text(terminalCommand, color = TeamGreen, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                Text("Только команды чтения. Максимум 15 секунд и 32 КБ вывода. Запись файлов запрещена.", color = TeamMuted, fontSize = 11.sp)
+            } },
+            confirmButton = { TextButton(onClick = {
+                showTerminalConfirm = false; terminalBusy = true; terminalOutput = ""; terminalError = ""
+                scope.launch {
+                    runCatching { SafeTerminal(fileStore).execute(projectName, terminalCommand) }
+                        .onSuccess { result -> terminalOutput = "$ " + result.command + "\\n" + result.output + if (result.exitCode >= 0) "\\n[exit " + result.exitCode + "]" else "" }
+                        .onFailure { terminalError = "Ошибка запуска: " + (it.message ?: "неизвестная ошибка") }
+                    terminalBusy = false
+                }
+            }) { Text("Разрешить запуск") } },
+            dismissButton = { TextButton(onClick = { showTerminalConfirm = false }) { Text("Отмена") } }
         )
     }
     if (showSyncConfirm) {
