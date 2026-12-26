@@ -3,9 +3,11 @@ package com.vixhub.ms
 import java.io.File
 
 data class ProjectEntry(val name: String, val relativePath: String, val directory: Boolean, val size: Long)
+data class ProjectRollbackRecord(val id: String, val path: String, val createdAt: Long)
 
 class ProjectFileStore(private val filesDir: File) {
     private val projectsRoot = File(filesDir, "projects").apply { mkdirs() }
+    private val rollbackRoot = File(filesDir, "rollbacks").apply { mkdirs() }
 
     private fun safeProject(name: String): File {
         val safe = name.trim().replace(Regex("[^A-Za-z0-9._ -]"), "_").take(64)
@@ -96,6 +98,92 @@ class ProjectFileStore(private val filesDir: File) {
         require(file.name.isNotBlank() && file.name != "." && file.name != "..") { "Некорректное имя файла" }
         file.parentFile?.mkdirs()
         file.writeText(content, Charsets.UTF_8)
+    }
+
+    private fun writeAtomically(target: File, content: String) {
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, ".vixhub-${java.util.UUID.randomUUID()}.tmp")
+        try {
+            temp.writeText(content, Charsets.UTF_8)
+            if (target.exists() && !target.delete()) error("Не удалось заменить файл")
+            if (!temp.renameTo(target)) {
+                target.writeText(content, Charsets.UTF_8)
+                temp.delete()
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
+    }
+
+    /**
+     * Applies a user-approved version only if the file still matches the
+     * exact baseline captured when the agent produced its proposal.
+     * A private app-internal backup is created before the write.
+     */
+    fun applyWithRollback(
+        project: String,
+        relative: String,
+        expectedOriginal: String,
+        expectedExisted: Boolean,
+        newContent: String
+    ): String {
+        require(newContent.length <= 256 * 1024) { "Изменение больше 256 КБ" }
+        val target = safeChild(project, relative)
+        val existsNow = target.isFile
+        require(existsNow == expectedExisted) { "Файл ${relative} изменился после создания предложения. Обнови предложение." }
+        val current = if (existsNow) read(project, relative) else ""
+        require(current == expectedOriginal) { "Файл ${relative} изменился после создания предложения. Обнови предложение." }
+
+        val projectName = safeProject(project).name
+        val projectRollbackRoot = File(rollbackRoot, projectName).canonicalFile
+        require(projectRollbackRoot.toPath().startsWith(rollbackRoot.canonicalFile.toPath())) { "Недопустимый путь резервной копии" }
+        val id = java.util.UUID.randomUUID().toString()
+        val backup = File(projectRollbackRoot, id)
+        require(backup.mkdirs()) { "Не удалось создать точку отката" }
+        try {
+            File(backup, "path").writeText(relative, Charsets.UTF_8)
+            File(backup, "existed").writeText(existsNow.toString(), Charsets.UTF_8)
+            File(backup, "createdAt").writeText(System.currentTimeMillis().toString(), Charsets.UTF_8)
+            File(backup, "original").writeText(current, Charsets.UTF_8)
+            writeAtomically(target, newContent)
+        } catch (error: Throwable) {
+            backup.deleteRecursively()
+            throw error
+        }
+        return id
+    }
+
+    fun rollbackRecords(project: String): List<ProjectRollbackRecord> {
+        val projectName = safeProject(project).name
+        val folder = File(rollbackRoot, projectName)
+        if (!folder.isDirectory) return emptyList()
+        return folder.listFiles().orEmpty().filter { it.isDirectory && it.name.matches(Regex("[0-9a-fA-F-]{36}")) }
+            .mapNotNull { dir ->
+                runCatching {
+                    ProjectRollbackRecord(
+                        dir.name,
+                        File(dir, "path").readText(Charsets.UTF_8),
+                        File(dir, "createdAt").readText(Charsets.UTF_8).toLong()
+                    )
+                }.getOrNull()
+            }.sortedByDescending { it.createdAt }
+    }
+
+    /** Restores one backup and consumes that rollback record. */
+    fun rollback(project: String, id: String) {
+        require(id.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный ID отката" }
+        val projectName = safeProject(project).name
+        val folder = File(File(rollbackRoot, projectName), id).canonicalFile
+        val expectedRoot = File(rollbackRoot, projectName).canonicalFile
+        require(folder.toPath().startsWith(expectedRoot.toPath()) && folder.isDirectory) { "Точка отката не найдена" }
+        val relative = File(folder, "path").readText(Charsets.UTF_8)
+        val existed = File(folder, "existed").readText(Charsets.UTF_8).toBooleanStrict()
+        val original = File(folder, "original").readText(Charsets.UTF_8)
+        val target = safeChild(project, relative)
+        if (existed) writeAtomically(target, original) else {
+            if (target.exists() && !target.delete()) error("Не удалось удалить созданный файл")
+        }
+        folder.deleteRecursively()
     }
 
     fun createFolder(project: String, relative: String) {
