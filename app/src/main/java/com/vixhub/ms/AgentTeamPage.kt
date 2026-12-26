@@ -360,7 +360,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 applyStatus = result.getOrElse { "Ошибка применения: ${it.message}" }
             }, enabled = visibleRunState.pendingChanges.any { acceptedHunks[it.path].orEmpty().isNotEmpty() } &&
                 visibleRunState.pendingChanges.all { acceptedHunks[it.path].orEmpty().isEmpty() || it.baselineCaptured } &&
-                !applyStatus.startsWith("Применено")) {
+                !applyStatus.startsWith("Применено") && !taskIsRunning) {
                 Text("Применить выбранные участки")
             }
             if (applyStatus.isNotBlank()) Text(applyStatus, color = if (applyStatus.startsWith("Ошибка")) Color(0xFFE59B8D) else TeamGreen, fontSize = 11.sp)
@@ -388,7 +388,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                         }.onSuccess { repoStatus = it }.onFailure { repoStatus = "Ошибка GitHub: ${it.message}" }
                         repoBusy = false
                     }
-                }, enabled = !repoBusy && acceptedHunks.values.any { it.isNotEmpty() } && repoToken.isNotBlank()) {
+                }, enabled = !repoBusy && !taskIsRunning && acceptedHunks.values.any { it.isNotEmpty() } && repoToken.isNotBlank()) {
                     Text("Отправить принятые участки в GitHub")
                 }
             }
@@ -422,7 +422,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                         terminalError = runCatching { SafeTerminalPolicy.parse(proposal.command); "" }
                             .getOrElse { it.message ?: "Команда не разрешена." }
                         if (terminalError.isBlank() && !terminalBusy) showTerminalConfirm = true
-                    }, enabled = !terminalBusy) { Text("Проверить и запросить разрешение") }
+                    }, enabled = !terminalBusy && !taskIsRunning) { Text("Проверить и запросить разрешение") }
                 }
                 HorizontalDivider(color = Color(0xFF29312B))
             }
