@@ -23,7 +23,10 @@ VixHub is an Android AI development workspace built around local projects, confi
 - Project-scoped long-term agent memory with bounded entries and credential redaction
 - Boss can return structured long-term decisions/findings; the parser validates types, limits sizes and removes the metadata block from the visible answer
 - Per-project GitHub repository and branch linking
-- GitHub repository tree browsing, safe text-file sync and reviewed file commits with remote revision conflict checks
+- GitHub repository tree browsing and safe text-file sync
+- Reviewed multi-file GitHub commits created as one Git Data commit and one branch update
+- Remote SHA preflight, fast-forward protection, executable-bit preservation and rejection of symlinks/special Git objects
+- Sensitive and signing-related paths are excluded from AI proposals, local batch apply, repository sync and GitHub commits
 - Restricted local read-only terminal with per-command confirmation, bounded runtime/output and project-path checks
 - Coder can propose structured terminal commands; unsupported or unsafe commands are discarded and each proposal requires a separate user confirmation
 - Vix Cloud API adapter without embedded server credentials
@@ -35,7 +38,7 @@ Implemented in source does not mean verified on a physical Android device.
 - JVM unit tests cover diff handling, workspace path safety, credential redaction, batch apply/rollback, terminal command policy, structured agent-memory parsing and streaming event decoding for all three provider families.
 - Latest source changes compile and pass the test-only CI workflow; foreground execution and notification behavior still need physical-device verification.
 - The test-only GitHub Actions workflow runs `gradle --no-daemon testDebugUnitTest`; it does not package an APK.
-- GitHub sync/commit flows, provider requests, terminal execution and long-running agent behavior still require real-device and account-backed verification.
+- GitHub sync/atomic commit flows, provider requests, terminal execution and long-running agent behavior still require real-device and account-backed verification, including branch-protection and concurrent-update cases.
 - Android runtime behavior and UI navigation have not yet been fully verified on-device.
 - Completed task results and pending proposals are still held in process state rather than a durable task-history store; a process death after completion can lose that final screen state.
 
@@ -68,7 +71,7 @@ When APK builds are explicitly re-enabled, the debug APK output path is:
 1. Model-list pagination, capability checks and live API compatibility verification against real provider accounts.
 2. Persisted task history/results, review-cycle checkpoints and live notification progress updates.
 3. Complete and verify local, Vix Cloud and self-hosted execution backends.
-4. Richer diff context, rename detection and one-commit multi-file GitHub transactions.
+4. Richer diff context, rename/delete support and reviewed pull-request workflows.
 5. Agent appearance/personality editor.
 6. Real-device verification of navigation, providers, GitHub, terminal and background behavior.
 7. Broader automated tests, security review and only then APK publishing.
