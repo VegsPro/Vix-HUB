@@ -140,9 +140,54 @@ object AgentTeamRunner {
                     }
                     log(specialist.name, "Результат передан Boss.")
                 }
+                // Controlled review loop: Tester critiques the current proposal, Boss decides
+                // whether Coder should revise it. Maximum two revisions per run.
+                val coder = specialists.firstOrNull { it.id == "coder" }
+                val tester = specialists.firstOrNull { it.id == "tester" }
+                if (coder != null && tester != null) {
+                    var coderReport = outputs.lastOrNull { it.first.id == "coder" }?.second.orEmpty()
+                    var reviewFeedback = ""
+                    repeat(2) { iteration ->
+                        currentCoroutineContext().ensureActive()
+                        log(tester.name, "Проверяю предложение Coder, цикл ${iteration + 1}/2…")
+                        val critique = ask(tester,
+                            "Задача:\n$task\n\nПлан Boss:\n$plan\n\nТекущий ответ Coder:\n$coderReport\n\n" +
+                                "Предложенные файлы:\n" + proposedChanges.joinToString("\n") { it.path } +
+                                "\nПроведи критическую проверку: логика, безопасность, совместимость, тестируемость. " +
+                                "Составь конкретные замечания. Не утверждай, что запускал код или тесты.")
+                        outputs += tester to ("Проверка ${iteration + 1}:\n$critique")
+                        log(boss.name, "Оцениваю замечания Tester…")
+                        val decision = ask(boss,
+                            "Задача:\n$task\n\nПредложение Coder:\n$coderReport\n\nПроверка Tester:\n$critique\n\n" +
+                                "Реши, нужна ли доработка. Если нужна, начни ответ точной строкой VIXHUB_REVIEW:REVISE " +
+                                "и дай краткое ТЗ для Coder. Если нет, начни с VIXHUB_REVIEW:APPROVE. " +
+                                "Не заявляй о фактическом запуске тестов.")
+                        if (!decision.contains("VIXHUB_REVIEW:REVISE")) {
+                            reviewFeedback = ""
+                            break
+                        }
+                        reviewFeedback = decision.substringAfter("VIXHUB_REVIEW:REVISE").take(5000)
+                        log(coder.name, "Вношу исправления по результатам проверки…")
+                        coderReport = ask(coder,
+                            "Доработай предыдущее решение по замечаниям Boss.\nЗадача: $task\n" +
+                                "Предыдущий ответ: $coderReport\nЗамечания Boss: $reviewFeedback\n" +
+                                "Контекст и формат VIXHUB_FILES_JSON / VIXHUB_COMMANDS_JSON обязательны.")
+                        outputs += coder to ("Доработка ${iteration + 1}:\n$coderReport")
+                        proposedChanges = parseFileChanges(coderReport).mapNotNull { change ->
+                            runCatching {
+                                val existed = fileStore.exists(project, change.path)
+                                val original = if (existed) fileStore.read(project, change.path) else ""
+                                change.copy(originalContent = original, existedAtProposal = existed, baselineCaptured = true)
+                            }.getOrNull()
+                        }
+                        proposedCommands = parseCommandProposals(coderReport)
+                    }
+                }
                 log(boss.name, "Проверяю результаты и собираю общий ответ…")
                 val reports = outputs.joinToString("\n\n") { (agent, output) -> "=== ${agent.name} / ${agent.role} ===\n$output" }
-                val final = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\nСобери итог, решения, риски и следующие шаги. Отдельно укажи, что файлы только предложены и ещё не применены, а запуск тестов не выполнялся.")
+                val final = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\n" +
+                    "Собери итог, решения, риски и следующие шаги. Укажи число циклов проверки и остались ли замечания. " +
+                    "Файлы только предложены и ещё не применены; тесты не запускались приложением.")
                 val current = mutableStates.value[project]
                 if (current?.runId == runId) update(project, current.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges, pendingCommands = proposedCommands))
             } catch (cancelled: CancellationException) {
