@@ -152,14 +152,15 @@ class AgentTeamWorker(
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
+        val notificationId = 42017 + (project.hashCode() and 0x3FFFFFFF)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(
-                42017,
+                notificationId,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             )
         } else {
-            ForegroundInfo(42017, notification)
+            ForegroundInfo(notificationId, notification)
         }
     }
 }
