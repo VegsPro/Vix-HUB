@@ -68,12 +68,19 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     val runStates by AgentTeamRunner.states.collectAsState()
     val visibleRunState = runStates[projectName] ?: AgentRunState(project = projectName)
     val workInfos by AgentTeamWorkManager.observe(context, projectName).observeAsState(initial = emptyList())
-    val backgroundWorkActive = workInfos.any {
+    val backgroundWorkState = workInfos.lastOrNull {
         it.state == androidx.work.WorkInfo.State.ENQUEUED ||
             it.state == androidx.work.WorkInfo.State.RUNNING ||
             it.state == androidx.work.WorkInfo.State.BLOCKED
-    }
+    }?.state
+    val backgroundWorkActive = backgroundWorkState != null
     val taskIsRunning = visibleRunState.running || backgroundWorkActive
+    val backgroundStageText = when (backgroundWorkState) {
+        androidx.work.WorkInfo.State.RUNNING -> "Фоновая задача выполняется."
+        androidx.work.WorkInfo.State.ENQUEUED -> "Фоновая задача в очереди и ожидает запуска или сети."
+        androidx.work.WorkInfo.State.BLOCKED -> "Фоновая задача ожидает предыдущую задачу."
+        else -> visibleRunState.stage
+    }
     var acceptedHunks by remember(visibleRunState.runId, visibleRunState.pendingChanges) {
         mutableStateOf<Map<String, Set<Int>>>(
             visibleRunState.pendingChanges.associate { change ->
@@ -467,7 +474,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             Text(terminalOutput, color = TeamPaper, fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
         }
         Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
-        Text(if (backgroundWorkActive && !visibleRunState.running) "Фоновая задача сохранена и ожидает запуска или восстановления." else visibleRunState.stage, color = TeamGreen, fontSize = 12.sp)
+        Text(if (visibleRunState.running) visibleRunState.stage else backgroundStageText, color = TeamGreen, fontSize = 12.sp)
         if (visibleRunState.error.isNotBlank()) Text(visibleRunState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
             items(visibleRunState.events) { event ->
