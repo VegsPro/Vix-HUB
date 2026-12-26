@@ -8,7 +8,7 @@ VixHub is an Android AI development workspace built around local projects, confi
 - Kotlin + Jetpack Compose
 - Local project workspaces with a file browser and editor
 - Encrypted API credentials using Android Keystore
-- OpenAI-compatible, Anthropic Messages and Google Gemini request adapters
+- OpenAI-compatible, Anthropic Messages and Google Gemini request adapters with SSE streaming responses
 - Per-project agent teams with Boss, Designer, Coder, Tester and custom specialists
 - Per-agent provider, model ID, endpoint, instructions and encrypted API key
 - Independent agent run state per project; stopping one project does not stop another
@@ -27,7 +27,7 @@ VixHub is an Android AI development workspace built around local projects, confi
 
 Implemented in source does not mean verified on a physical Android device.
 
-- JVM unit tests cover diff handling, workspace path safety, credential redaction, batch apply/rollback, terminal command policy and structured agent-memory parsing.
+- JVM unit tests cover diff handling, workspace path safety, credential redaction, batch apply/rollback, terminal command policy, structured agent-memory parsing and streaming event decoding for all three provider families.
 - The test-only GitHub Actions workflow runs `gradle --no-daemon testDebugUnitTest`; it does not package an APK.
 - GitHub sync/commit flows, provider requests, terminal execution and long-running agent behavior still require real-device and account-backed verification.
 - Android runtime behavior and UI navigation have not yet been fully verified on-device.
@@ -58,7 +58,7 @@ When APK builds are explicitly re-enabled, the debug APK output path is:
 
 ## Remaining roadmap
 
-1. Streaming model responses, request timeouts and improved provider/model discovery.
+1. Improved provider/model discovery, capability checks and live API compatibility verification.
 2. Durable background task lifecycle, recovery and notifications.
 3. Complete and verify local, Vix Cloud and self-hosted execution backends.
 4. Richer diff context, rename detection and one-commit multi-file GitHub transactions.
