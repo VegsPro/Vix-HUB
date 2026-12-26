@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Page(val label: String) {
-    WORKSPACE("Workspace"), FILES("Files"), CLOUD("Vix Cloud"), AGENTS("Agents"), CHAT("AI chat"), SETTINGS("Settings")
+    WORKSPACE("Проекты"), FILES("Файлы"), CLOUD("Vix Cloud"), AGENTS("Агенты"), CHAT("ИИ чат"), SETTINGS("Настройки")
 }
 
 @Composable
@@ -418,9 +418,9 @@ private fun ChatPage(
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text("AI SESSION", color = Muted, fontSize = 10.sp, letterSpacing = 1.7.sp)
+        Text("СЕАНС ИИ", color = Muted, fontSize = 10.sp, letterSpacing = 1.7.sp)
         Spacer(Modifier.height(5.dp))
-        Text("Assistant", color = Paper, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        Text("Ассистент", color = Paper, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
         Text("Прямое подключение к выбранной модели", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(12.dp))
         Row(
