@@ -11,6 +11,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -141,7 +143,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(18.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(18.dp)) {
         Text("PROJECT TEAM", color = TeamMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(6.dp))
         Text("Команда агентов", color = TeamPaper, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
@@ -548,8 +550,8 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         Text(if (visibleRunState.running) visibleRunState.stage else backgroundStageText,
             color = TeamGreen, fontSize = 12.sp)
         if (visibleRunState.error.isNotBlank()) Text(visibleRunState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            items(profiles.filter { it.enabled }, key = { it.id }) { profile ->
+        Column(Modifier.fillMaxWidth().padding(top = 7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            profiles.filter { it.enabled }.forEach { profile ->
                 val agentEvents = visibleRunState.events.filter { it.agent == profile.name }
                 val isStreaming = visibleRunState.streamingAgent == profile.name && visibleRunState.streamingText.isNotBlank()
                 val isActive = isStreaming || (visibleRunState.running && agentEvents.lastOrNull()?.message?.let {
@@ -584,7 +586,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                     }
                 }
             }
-            if (visibleRunState.result.isNotBlank()) item {
+            if (visibleRunState.result.isNotBlank()) {
                 Column(Modifier.fillMaxWidth().background(Color(0xFF10243A), RoundedCornerShape(10.dp)).padding(12.dp)) {
                     Text("ИТОГ BOSS", color = TeamGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     Text(visibleRunState.result, color = TeamPaper, fontSize = 11.sp, lineHeight = 16.sp)
