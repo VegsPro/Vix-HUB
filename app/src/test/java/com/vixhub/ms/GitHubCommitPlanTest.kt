@@ -29,6 +29,12 @@ class GitHubCommitPlanTest {
         assertTrue(runCatching {
             GitHubRepoClient.validateCommitFiles(listOf(GitHubCommitFile("/absolute.txt", "x")))
         }.isFailure)
+        assertTrue(runCatching {
+            GitHubRepoClient.validateCommitFiles(listOf(GitHubCommitFile(".env", "API_KEY=secret")))
+        }.isFailure)
+        assertTrue(runCatching {
+            GitHubRepoClient.validateCommitFiles(listOf(GitHubCommitFile("secrets/token.json", "secret")))
+        }.isFailure)
     }
 
     @Test
