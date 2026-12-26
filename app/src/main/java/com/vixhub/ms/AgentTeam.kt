@@ -62,21 +62,26 @@ data class AgentRunState(
 
 object AgentTeamRunner {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mutableState = MutableStateFlow(AgentRunState())
-    val state: StateFlow<AgentRunState> = mutableState
-    private var activeJob: Job? = null
+    private val mutableStates = MutableStateFlow<Map<String, AgentRunState>>(emptyMap())
+    val states: StateFlow<Map<String, AgentRunState>> = mutableStates
+    private val activeJobs = mutableMapOf<String, Job>()
+
+    private fun update(project: String, state: AgentRunState) {
+        mutableStates.value = mutableStates.value + (project to state)
+    }
 
     @Synchronized
     fun start(prefs: SharedPreferences, project: String, task: String, profiles: List<AgentProfile>,
         fallbackProvider: String, fallbackEndpoint: String, fallbackModel: String, fallbackKey: String) {
         if (task.isBlank()) return
-        activeJob?.cancel()
-        mutableState.value = AgentRunState(running = true, project = project, task = task, stage = "Запуск команды")
-        activeJob = appScope.launch {
+        activeJobs[project]?.cancel()
+        update(project, AgentRunState(running = true, project = project, task = task, stage = "Запуск команды"))
+        activeJobs[project] = appScope.launch {
             val events = mutableListOf<AgentRunEvent>()
             fun log(agent: String, message: String) {
                 events += AgentRunEvent(agent, message)
-                mutableState.value = mutableState.value.copy(events = events.toList(), stage = message)
+                val current = mutableStates.value[project] ?: AgentRunState(project = project)
+                update(project, current.copy(events = events.toList(), stage = message))
             }
             suspend fun ask(p: AgentProfile, input: String): String {
                 val model = p.model.ifBlank { fallbackModel }
@@ -112,17 +117,29 @@ object AgentTeamRunner {
                 }
                 log(boss.name, "Проверяю результаты и собираю общий ответ…")
                 val reports = outputs.joinToString("\n\n") { (agent, output) -> "=== ${agent.name} / ${agent.role} ===\n$output" }
-                val final = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\nСобери итог, решения, риски и следующие шаги. Укажи, что реально не выполнялось: изменение файлов и запуск тестов.")
-                mutableState.value = mutableState.value.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges)
+                val final = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\nСобери итог, решения, риски и следующие шаги. Отдельно укажи, что файлы только предложены и ещё не применены, а запуск тестов не выполнялся.")
+                val current = mutableStates.value[project] ?: AgentRunState(project = project)
+                update(project, current.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges))
             } catch (cancelled: CancellationException) {
-                mutableState.value = mutableState.value.copy(running = false, stage = "Задача остановлена")
+                val current = mutableStates.value[project] ?: AgentRunState(project = project)
+                update(project, current.copy(running = false, stage = "Задача остановлена"))
                 throw cancelled
             } catch (e: Throwable) {
-                mutableState.value = mutableState.value.copy(running = false, stage = "Ошибка команды", error = e.message ?: e::class.java.simpleName)
+                val current = mutableStates.value[project] ?: AgentRunState(project = project)
+                update(project, current.copy(running = false, stage = "Ошибка команды", error = e.message ?: e::class.java.simpleName))
+            } finally {
+                val currentJob = currentCoroutineContext()[Job]
+                synchronized(this@AgentTeamRunner) {
+                    if (activeJobs[project] === currentJob) activeJobs.remove(project)
+                }
             }
         }
     }
-    @Synchronized fun stop() { activeJob?.cancel(); activeJob = null }
+
+    @Synchronized
+    fun stop(project: String) {
+        activeJobs.remove(project)?.cancel()
+    }
 }
     private fun parseFileChanges(response: String): List<AgentFileChange> {
         val marker = "VIXHUB_FILES_JSON"
