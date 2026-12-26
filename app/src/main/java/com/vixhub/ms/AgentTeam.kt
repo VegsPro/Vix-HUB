@@ -149,6 +149,8 @@ object AgentTeamRunner {
                     var coderReport = outputs.lastOrNull { it.first.id == "coder" }?.second.orEmpty()
                     var reviewFeedback = ""
                     var reviewComplete = false
+                    var revisionCount = 0
+                    var finalReviewNote = ""
                     repeat(2) { iteration ->
                         if (!reviewComplete) {
                         currentCoroutineContext().ensureActive()
@@ -159,6 +161,7 @@ object AgentTeamRunner {
                                 "\nПроведи критическую проверку: логика, безопасность, совместимость, тестируемость. " +
                                 "Составь конкретные замечания. Не утверждай, что запускал код или тесты.")
                         outputs += tester to ("Проверка ${iteration + 1}:\n$critique")
+                        finalReviewNote = critique
                         log(boss.name, "Оцениваю замечания Tester…")
                         val decision = ask(boss,
                             "Задача:\n$task\n\nПредложение Coder:\n$coderReport\n\nПроверка Tester:\n$critique\n\n" +
@@ -169,6 +172,7 @@ object AgentTeamRunner {
                             reviewFeedback = ""
                             reviewComplete = true
                         } else {
+                        revisionCount++
                         reviewFeedback = decision.substringAfter("VIXHUB_REVIEW:REVISE").take(5000)
                         log(coder.name, "Вношу исправления по результатам проверки…")
                         coderReport = ask(coder,
@@ -187,12 +191,43 @@ object AgentTeamRunner {
                         }
                         }
                     }
+                    if (revisionCount >= 2 && !reviewComplete) {
+                        currentCoroutineContext().ensureActive()
+                        log(tester.name, "Провожу заключительную проверку после второй доработки…")
+                        val finalCritique = ask(tester,
+                            "Это заключительная проверка после двух доработок Coder. Задача:\n$task\n\n" +
+                                "Последний ответ Coder:\n$coderReport\n\nПредложенные файлы:\n" +
+                                proposedChanges.joinToString("\n") { it.path } +
+                                "\nПеречисли только оставшиеся реальные замечания или напиши, что критичных замечаний не осталось. " +
+                                "Не заявляй о запуске тестов.")
+                        finalReviewNote = finalCritique
+                        outputs += tester to ("Заключительная проверка после двух доработок:\n$finalCritique")
+                        val closure = ask(boss,
+                            "Заключительная проверка Tester после двух доработок:\n$finalCritique\n\n" +
+                                "Классифицируй оставшиеся замечания как критичные, некритичные или отсутствующие. " +
+                                "Не запрашивай ещё одну доработку. Дай точную строку VIXHUB_REVIEW_STATUS: " +
+                                "CLEAR, WARN или BLOCK, затем краткое обоснование.")
+                        finalReviewNote = "Статус Boss: " + closure.take(1600) + "\nПроверка Tester: " + finalCritique.take(2200)
+                        outputs += boss to ("Итоговый статус проверки:\n$closure")
+                    }
+                    if (finalReviewNote.isNotBlank()) {
+                        AgentMemoryStore.add(prefs, project, "finding", "Проверка команды: ${task.take(60)}", finalReviewNote)
+                    }
                 }
                 log(boss.name, "Проверяю результаты и собираю общий ответ…")
                 val reports = outputs.joinToString("\n\n") { (agent, output) -> "=== ${agent.name} / ${agent.role} ===\n$output" }
-                val final = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\n" +
-                    "Собери итог, решения, риски и следующие шаги. Укажи число циклов проверки и остались ли замечания. " +
-                    "Файлы только предложены и ещё не применены; тесты не запускались приложением.")
+                val finalRaw = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\n" +
+                    "Собери итог, решения, риски и следующие шаги. Укажи число циклов проверки и статус финального ревью. " +
+                    "Файлы только предложены и ещё не применены; тесты не запускались приложением. " +
+                    "В самом конце добавь блок VIXHUB_MEMORY_JSON с JSON вида " +
+                    "{\"entries\":[{\"type\":\"decision\",\"title\":\"Короткий заголовок\",\"content\":\"Подтверждённое решение\"}]}. " +
+                    "Сохраняй только 1-5 долгосрочных фактов, подтверждённых отчётами: решения, архитектурные договорённости, ограничения и устойчивые риски. " +
+                    "Не сохраняй предположения, временные статусы, персональные данные, токены, ключи или пароли. Если фактов нет, верни {\"entries\":[]}.")
+                val extracted = extractAgentMemory(finalRaw)
+                val final = extracted.first
+                extracted.second.forEach { entry ->
+                    AgentMemoryStore.add(prefs, project, entry.type, entry.title, entry.content)
+                }
                 AgentMemoryStore.add(prefs, project, "task", "Задача: ${task.take(70)}", final.take(1000))
                 val current = mutableStates.value[project]
                 if (current?.runId == runId) update(project, current.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges, pendingCommands = proposedCommands))
@@ -264,4 +299,54 @@ private fun parseCommandProposals(response: String): List<AgentCommandProposal> 
             else AgentCommandProposal(command, purpose)
         }.distinctBy { it.command }
     }.getOrDefault(emptyList())
+}
+
+
+private data class ParsedAgentMemory(val type: String, val title: String, val content: String)
+
+private fun extractAgentMemory(response: String): Pair<String, List<ParsedAgentMemory>> {
+    val marker = "VIXHUB_MEMORY_JSON"
+    val start = response.indexOf(marker)
+    if (start < 0) return response.trim() to emptyList()
+    val blockStart = response.indexOf('{', start + marker.length)
+    if (blockStart < 0) return response.substring(0, start).trim() to emptyList()
+    var depth = 0
+    var inString = false
+    var escaped = false
+    var blockEnd = -1
+    for (index in blockStart until response.length) {
+        val char = response[index]
+        if (inString) {
+            if (escaped) escaped = false
+            else if (char == '\\\\') escaped = true
+            else if (char == '"') inString = false
+        } else {
+            when (char) {
+                '"' -> inString = true
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) {
+                        blockEnd = index
+                        break
+                    }
+                }
+            }
+        }
+    }
+    if (blockEnd < blockStart) return response.substring(0, start).trim() to emptyList()
+    val cleanResponse = (response.substring(0, start) + response.substring(blockEnd + 1)).trim()
+    val entries = runCatching {
+        val array = JSONObject(response.substring(blockStart, blockEnd + 1)).optJSONArray("entries") ?: JSONArray()
+        (0 until minOf(array.length(), 5)).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val type = item.optString("type").lowercase()
+            val title = item.optString("title").trim().take(100)
+            val content = item.optString("content").trim().take(800)
+            if (type !in setOf("decision", "finding", "architecture", "risk", "preference") ||
+                title.isBlank() || content.isBlank()) null
+            else ParsedAgentMemory(type, title, content)
+        }
+    }.getOrDefault(emptyList())
+    return cleanResponse to entries
 }
