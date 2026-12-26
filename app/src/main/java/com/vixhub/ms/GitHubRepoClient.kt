@@ -22,6 +22,8 @@ data class GitHubRepositoryInfo(
 )
 
 data class GitHubTreeEntry(val path: String, val size: Long, val sha: String)
+data class GitHubCommitFile(val path: String, val content: String, val expectedSha: String? = null)
+data class GitHubCommitResult(val commitSha: String, val fileShas: Map<String, String>)
 
 object GitHubRepoClient {
     private val http = OkHttpClient.Builder()
@@ -52,11 +54,19 @@ object GitHubRepoClient {
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "VixHub-Android")
         if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
-        if (method == "PUT") {
-            val body = (payload ?: JSONObject()).toString()
-                .toRequestBody("application/json; charset=utf-8".toMediaType())
-            builder.put(body)
-        } else builder.get()
+        when (method) {
+            "GET" -> builder.get()
+            "PUT", "POST", "PATCH" -> {
+                val body = (payload ?: JSONObject()).toString()
+                    .toRequestBody("application/json; charset=utf-8".toMediaType())
+                when (method) {
+                    "PUT" -> builder.put(body)
+                    "POST" -> builder.post(body)
+                    else -> builder.patch(body)
+                }
+            }
+            else -> error("Неподдерживаемый метод GitHub API: $method")
+        }
 
         suspendCancellableCoroutine { continuation ->
             val call = http.newCall(builder.build())
@@ -120,6 +130,116 @@ object GitHubRepoClient {
         require(bytes.size <= 256 * 1024) { "Файл слишком большой для редактора: $path" }
         require(bytes.none { it == 0.toByte() }) { "Бинарный файл пропущен: $path" }
         return String(bytes, Charsets.UTF_8)
+    }
+
+    suspend fun commitTextFiles(
+        fullName: String,
+        branch: String,
+        files: List<GitHubCommitFile>,
+        token: String,
+        message: String
+    ): GitHubCommitResult = withContext(Dispatchers.IO) {
+        require(token.isNotBlank()) { "Для записи в GitHub нужен Personal Access Token" }
+        require(branch.isNotBlank()) { "Укажи ветку репозитория" }
+        validateCommitFiles(files)
+        val repo = validateRepo(fullName)
+
+        val ref = request("https://api.github.com/repos/$repo/git/ref/heads/${enc(branch)}", token)
+        val baseCommitSha = ref.optJSONObject("object")?.optString("sha").orEmpty()
+        require(baseCommitSha.isNotBlank()) { "Не удалось получить текущий commit ветки." }
+        val baseCommit = request("https://api.github.com/repos/$repo/git/commits/$baseCommitSha", token)
+        val baseTreeSha = baseCommit.optJSONObject("tree")?.optString("sha").orEmpty()
+        require(baseTreeSha.isNotBlank()) { "Не удалось получить дерево текущего commit." }
+        val tree = request("https://api.github.com/repos/$repo/git/trees/$baseTreeSha?recursive=1", token)
+        require(!tree.optBoolean("truncated")) { "GitHub вернул неполное дерево. Измени размер репозитория или повтори позже." }
+        val entries = tree.optJSONArray("tree") ?: org.json.JSONArray()
+        val remoteShas = buildMap {
+            for (index in 0 until entries.length()) {
+                val item = entries.optJSONObject(index) ?: continue
+                if (item.optString("type") == "blob") {
+                    val path = item.optString("path")
+                    val sha = item.optString("sha")
+                    if (path.isNotBlank() && sha.isNotBlank()) put(path, sha)
+                }
+            }
+        }
+
+        files.forEach { file ->
+            val actualSha = remoteShas[file.path]
+            when {
+                file.expectedSha == null && actualSha != null ->
+                    error("Файл уже существует в GitHub, но его версия не была синхронизирована: ${file.path}. Сначала загрузи репозиторий.")
+                file.expectedSha != null && actualSha != file.expectedSha ->
+                    error("Файл изменился в GitHub после синхронизации: ${file.path}. Синхронизируй репозиторий заново.")
+            }
+        }
+
+        val blobShas = linkedMapOf<String, String>()
+        files.forEach { file ->
+            val blob = request(
+                "https://api.github.com/repos/$repo/git/blobs",
+                token,
+                "POST",
+                JSONObject().put("content", file.content).put("encoding", "utf-8")
+            )
+            val sha = blob.optString("sha")
+            require(sha.isNotBlank()) { "GitHub не вернул SHA для файла ${file.path}" }
+            blobShas[file.path] = sha
+        }
+
+        val treeEntries = org.json.JSONArray()
+        files.forEach { file ->
+            treeEntries.put(
+                JSONObject()
+                    .put("path", file.path)
+                    .put("mode", "100644")
+                    .put("type", "blob")
+                    .put("sha", blobShas.getValue(file.path))
+            )
+        }
+        val newTree = request(
+            "https://api.github.com/repos/$repo/git/trees",
+            token,
+            "POST",
+            JSONObject().put("base_tree", baseTreeSha).put("tree", treeEntries)
+        )
+        val newTreeSha = newTree.optString("sha")
+        require(newTreeSha.isNotBlank()) { "GitHub не создал новое дерево." }
+
+        val newCommit = request(
+            "https://api.github.com/repos/$repo/git/commits",
+            token,
+            "POST",
+            JSONObject()
+                .put("message", message.trim().ifBlank { "VixHub: reviewed multi-file update" }.take(200))
+                .put("tree", newTreeSha)
+                .put("parents", org.json.JSONArray().put(baseCommitSha))
+        )
+        val commitSha = newCommit.optString("sha")
+        require(commitSha.isNotBlank()) { "GitHub не создал commit." }
+
+        request(
+            "https://api.github.com/repos/$repo/git/refs/heads/${enc(branch)}",
+            token,
+            "PATCH",
+            JSONObject().put("sha", commitSha).put("force", false)
+        )
+        GitHubCommitResult(commitSha, blobShas)
+    }
+
+    internal fun validateCommitFiles(files: List<GitHubCommitFile>) {
+        require(files.isNotEmpty()) { "Выбери хотя бы один файл для commit." }
+        require(files.size <= 40) { "За один commit можно отправить не больше 40 файлов." }
+        require(files.map { it.path }.distinct().size == files.size) { "В списке есть повторяющиеся пути." }
+        files.forEach { file ->
+            require(file.path.isNotBlank() && !file.path.startsWith("/") &&
+                file.path.split('/').none { it.isBlank() || it == "." || it == ".." }) {
+                "Некорректный путь файла: ${file.path}"
+            }
+            require(file.content.toByteArray(Charsets.UTF_8).size <= 256 * 1024) {
+                "Файл больше 256 КБ: ${file.path}"
+            }
+        }
     }
 
     suspend fun commitTextFile(
