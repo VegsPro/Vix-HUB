@@ -52,12 +52,14 @@ object AgentTeamStore {
 }
 
 data class AgentFileChange(val path: String, val content: String)
+data class AgentCommandProposal(val command: String, val purpose: String)
 data class AgentRunEvent(val agent: String, val message: String, val timestamp: Long = System.currentTimeMillis())
 data class AgentRunState(
     val running: Boolean = false, val project: String = "", val task: String = "",
     val stage: String = "Ожидание задачи", val events: List<AgentRunEvent> = emptyList(),
     val result: String = "", val error: String = "",
-    val pendingChanges: List<AgentFileChange> = emptyList(), val runId: String = ""
+    val pendingChanges: List<AgentFileChange> = emptyList(),
+    val pendingCommands: List<AgentCommandProposal> = emptyList(), val runId: String = ""
 )
 
 object AgentTeamRunner {
@@ -94,6 +96,10 @@ object AgentTeamRunner {
                     Если задача требует изменения файлов, в конце верни блок VIXHUB_FILES_JSON и валидный JSON вида:
                     {"files":[{"path":"relative/path","content":"полное содержимое файла"}]}
                     Не используй абсолютные пути, ../ или секреты. Если изменений нет, верни {"files":[]}.
+                    Если для диагностики проекта полезны команды, дополнительно верни блок VIXHUB_COMMANDS_JSON:
+                    {"commands":[{"command":"ls -la","purpose":"Посмотреть структуру проекта"}]}
+                    Предлагай только одну безопасную команду чтения на элемент. Разрешены только pwd, ls, cat, wc.
+                    Не запускай команды и не утверждай, что они выполнены. Максимум 10 предложений.
                 """.trimIndent() else ""
                 val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}\n\nКонтекст локального проекта:\n$workspaceContext" + codingContract + "\n\n$input"
                 return AiGateway.chat(p.provider.ifBlank { fallbackProvider },
@@ -109,20 +115,24 @@ object AgentTeamRunner {
                 log(boss.name, "План готов. Передаю работу специалистам.")
                 val outputs = mutableListOf<Pair<AgentProfile, String>>()
                 var proposedChanges = emptyList<AgentFileChange>()
+                var proposedCommands = emptyList<AgentCommandProposal>()
                 specialists.forEach { specialist ->
                     currentCoroutineContext().ensureActive()
                     log(specialist.name, "Работаю над своей частью…")
                     val previous = outputs.joinToString("\n\n") { (agent, output) -> "Результат ${agent.name}:\n$output" }
                     val result = ask(specialist, "Проект: $project\nЗадача:\n$task\n\nПлан Boss:\n$plan\n\nРезультаты коллег:\n$previous\n\nВыполни свою часть. Явно укажи допущения.")
                     outputs += specialist to result
-                    if (specialist.id == "coder") proposedChanges = parseFileChanges(result)
+                    if (specialist.id == "coder") {
+                        proposedChanges = parseFileChanges(result)
+                        proposedCommands = parseCommandProposals(result)
+                    }
                     log(specialist.name, "Результат передан Boss.")
                 }
                 log(boss.name, "Проверяю результаты и собираю общий ответ…")
                 val reports = outputs.joinToString("\n\n") { (agent, output) -> "=== ${agent.name} / ${agent.role} ===\n$output" }
                 val final = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\nСобери итог, решения, риски и следующие шаги. Отдельно укажи, что файлы только предложены и ещё не применены, а запуск тестов не выполнялся.")
                 val current = mutableStates.value[project]
-                if (current?.runId == runId) update(project, current.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges))
+                if (current?.runId == runId) update(project, current.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges, pendingCommands = proposedCommands))
             } catch (cancelled: CancellationException) {
                 val current = mutableStates.value[project]
                 if (current?.runId == runId) update(project, current.copy(running = false, stage = "Задача остановлена"))
@@ -169,3 +179,26 @@ object AgentTeamRunner {
         }.getOrDefault(emptyList())
     }
 
+
+
+private fun parseCommandProposals(response: String): List<AgentCommandProposal> {
+    val marker = "VIXHUB_COMMANDS_JSON"
+    val start = response.indexOf(marker)
+    if (start < 0) return emptyList()
+    var raw = response.substring(start + marker.length).trim()
+    if (raw.startsWith("```")) raw = raw.substringAfter('\n', raw).substringBeforeLast("```").trim()
+    val jsonStart = raw.indexOf('{')
+    val jsonEnd = raw.lastIndexOf('}')
+    if (jsonStart < 0 || jsonEnd <= jsonStart) return emptyList()
+    return runCatching {
+        val array = JSONObject(raw.substring(jsonStart, jsonEnd + 1)).optJSONArray("commands") ?: JSONArray()
+        (0 until minOf(array.length(), 10)).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val command = item.optString("command").trim()
+            val purpose = item.optString("purpose").trim().take(240)
+            if (command.isBlank() || purpose.isBlank() ||
+                runCatching { SafeTerminalPolicy.parse(command) }.isFailure) null
+            else AgentCommandProposal(command, purpose)
+        }.distinctBy { it.command }
+    }.getOrDefault(emptyList())
+}
