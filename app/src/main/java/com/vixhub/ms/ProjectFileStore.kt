@@ -50,7 +50,7 @@ class ProjectFileStore(private val filesDir: File) {
             if (depth > 5 || count >= maxFiles || output.length >= maxChars) return
             folder.listFiles().orEmpty().sortedBy { it.name.lowercase() }.forEach { child ->
                 if (count >= maxFiles || output.length >= maxChars) return@forEach
-                if (child.name.startsWith(".") && child.name != ".gitignore") return@forEach
+                if (child.name.startsWith(".") && child.name !in setOf(".gitignore", ".github", ".vscode")) return@forEach
                 val relative = if (relativeFolder.isBlank()) child.name else "$relativeFolder/${child.name}"
                 if (child.isDirectory) {
                     if (child.name !in ignoredDirectories) runCatching { visit(safeChild(project, relative), relative, depth + 1) }
