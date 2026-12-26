@@ -9,7 +9,7 @@ data class ProjectApprovedChange(val path: String, val expectedOriginal: String,
 class ProjectFileStore(private val filesDir: File) {
     companion object {
         fun isSensitivePath(relative: String): Boolean {
-            val lower = relative.replace('\\\\', '/').lowercase()
+            val lower = relative.replace('\\', '/').lowercase()
             val name = lower.substringAfterLast('/')
             return name in setOf(
                 "local.properties", "keystore.properties", "gradle.properties",
@@ -79,8 +79,6 @@ class ProjectFileStore(private val filesDir: File) {
                 if (child.isDirectory) {
                     if (child.name !in ignoredDirectories) runCatching { visit(safeChild(project, relative), relative, depth + 1) }
                 } else {
-                    val lower = relative.lowercase()
-                    val name = child.name.lowercase()
                     val ext = child.name.substringAfterLast('.', "").lowercase()
                     if (isSensitivePath(relative) || ext !in allowedExtensions || child.length() > 12 * 1024) return@forEach
                     val text = runCatching { safeChild(project, relative).readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
