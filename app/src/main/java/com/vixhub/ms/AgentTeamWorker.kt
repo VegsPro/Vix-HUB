@@ -1,0 +1,152 @@
+package com.vixhub.ms
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
+import android.content.pm.ServiceInfo
+import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import java.util.UUID
+
+object AgentTeamWorkManager {
+    private const val KEY_PROJECT = "agent_project"
+    private const val KEY_TASK = "agent_task"
+
+    private fun uniqueName(project: String): String =
+        "vixhub_agent_" + project.replace(Regex("[^A-Za-z0-9_]"), "_").take(48) +
+            "_" + project.hashCode().toString(16)
+
+    fun enqueue(context: Context, project: String, task: String): UUID {
+        require(project.isNotBlank()) { "Сначала выбери проект." }
+        require(task.isNotBlank()) { "Опиши задачу для команды." }
+        require(task.length <= 7000) { "Задача слишком длинная. Максимум 7000 символов." }
+
+        val request = OneTimeWorkRequestBuilder<AgentTeamWorker>()
+            .setInputData(workDataOf(KEY_PROJECT to project, KEY_TASK to task))
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .addTag("vixhub-agent-team")
+            .build()
+
+        AgentTeamRunner.markQueued(project, task, request.id.toString())
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork(uniqueName(project), ExistingWorkPolicy.REPLACE, request)
+        return request.id
+    }
+
+    fun cancel(context: Context, project: String) {
+        WorkManager.getInstance(context.applicationContext).cancelUniqueWork(uniqueName(project))
+        AgentTeamRunner.stop(project)
+    }
+
+    internal fun projectKey() = KEY_PROJECT
+    internal fun taskKey() = KEY_TASK
+}
+
+class AgentTeamWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val project = inputData.getString(AgentTeamWorkManager.projectKey()).orEmpty()
+        val task = inputData.getString(AgentTeamWorkManager.taskKey()).orEmpty()
+        if (project.isBlank() || task.isBlank()) {
+            return Result.failure(workDataOf("error" to "Не удалось восстановить параметры задачи."))
+        }
+
+        return try {
+            setForeground(createForegroundInfo(project))
+            val prefs = applicationContext.getSharedPreferences("vixhub", Context.MODE_PRIVATE)
+            val profiles = AgentTeamStore.load(prefs, project)
+            val fileStore = ProjectFileStore(applicationContext.filesDir)
+            val provider = prefs.getString("provider", "OpenAI-compatible") ?: "OpenAI-compatible"
+            val endpoint = prefs.getString("endpoint", "") ?: ""
+            val model = prefs.getString("model", "") ?: ""
+            val apiKey = SecretStore(prefs).read()
+
+            val runId = AgentTeamRunner.start(
+                prefs, project, fileStore, task, profiles,
+                provider, endpoint, model, apiKey
+            )
+            if (runId.isBlank()) {
+                return Result.failure(workDataOf("error" to "Не удалось создать задачу агента."))
+            }
+
+            val completed = withTimeout(6 * 60 * 60 * 1000L) {
+                AgentTeamRunner.states.first { states ->
+                    states[project]?.let { it.runId == runId && !it.running } == true
+                }[project]!!
+            }
+            if (completed.error.isNotBlank()) {
+                Result.failure(workDataOf("error" to completed.error.take(1000)))
+            } else {
+                Result.success()
+            }
+        } catch (timeout: TimeoutCancellationException) {
+            AgentTeamRunner.stop(project)
+            Result.retry()
+        } catch (cancelled: CancellationException) {
+            AgentTeamRunner.stop(project)
+            throw cancelled
+        } catch (error: Throwable) {
+            AgentTeamRunner.failQueued(project, id.toString(), error.message ?: error::class.java.simpleName)
+            Result.failure(workDataOf("error" to (error.message ?: "Неизвестная ошибка").take(1000)))
+        }
+    }
+
+    private fun createForegroundInfo(project: String): ForegroundInfo {
+        val channelId = "vixhub_agent_tasks"
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    channelId,
+                    "Задачи AI-агентов",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Показывает ход фоновой работы команды VixHub."
+                    setShowBadge(false)
+                }
+            )
+        }
+
+        val notification: Notification = NotificationCompat.Builder(applicationContext, channelId)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("VixHub · команда агентов")
+            .setContentText("Работа над проектом: $project")
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                42017,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(42017, notification)
+        }
+    }
+}
