@@ -88,6 +88,7 @@ object AgentTeamRunner {
         update(project, AgentRunState(running = true, project = project, task = task, stage = "Запуск команды", runId = runId))
         activeJobs[project] = appScope.launch {
             val workspaceContext = fileStore.snapshot(project, maxFiles = 12, maxChars = 16 * 1024)
+            val projectMemory = AgentMemoryStore.context(prefs, project)
             val events = mutableListOf<AgentRunEvent>()
             fun log(agent: String, message: String) {
                 events += AgentRunEvent(agent, message)
@@ -107,7 +108,7 @@ object AgentTeamRunner {
                     Предлагай только одну безопасную команду чтения на элемент. Разрешены только pwd, ls, cat, wc.
                     Не запускай команды и не утверждай, что они выполнены. Максимум 10 предложений.
                 """.trimIndent() else ""
-                val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}\n\nКонтекст локального проекта:\n$workspaceContext" + codingContract + "\n\n$input"
+                val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}\n\nДолговременная память проекта:\n$projectMemory\n\nКонтекст локального проекта:\n$workspaceContext" + codingContract + "\n\n$input"
                 return AiGateway.chat(p.provider.ifBlank { fallbackProvider },
                     p.endpoint.ifBlank { fallbackEndpoint }, model, key, prompt)
             }
@@ -192,6 +193,7 @@ object AgentTeamRunner {
                 val final = ask(boss, "Задача:\n$task\n\nПлан:\n$plan\n\nОтчёты команды:\n$reports\n\n" +
                     "Собери итог, решения, риски и следующие шаги. Укажи число циклов проверки и остались ли замечания. " +
                     "Файлы только предложены и ещё не применены; тесты не запускались приложением.")
+                AgentMemoryStore.add(prefs, project, "task", "Задача: ${task.take(70)}", final.take(1000))
                 val current = mutableStates.value[project]
                 if (current?.runId == runId) update(project, current.copy(running = false, stage = "Команда завершила работу", result = final, pendingChanges = proposedChanges, pendingCommands = proposedCommands))
             } catch (cancelled: CancellationException) {
