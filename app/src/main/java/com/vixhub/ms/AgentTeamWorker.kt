@@ -16,8 +16,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkInfo
-import androidx.work.getWorkInfosForUniqueWorkFlow
-import kotlinx.coroutines.flow.Flow
+import androidx.lifecycle.LiveData
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
@@ -69,8 +68,8 @@ object AgentTeamWorkManager {
         AgentTeamRunner.stop(project)
     }
 
-    fun observe(context: Context, project: String): Flow<List<WorkInfo>> =
-        WorkManager.getInstance(context.applicationContext).getWorkInfosForUniqueWorkFlow(uniqueName(project))
+    fun observe(context: Context, project: String): LiveData<List<WorkInfo>> =
+        WorkManager.getInstance(context.applicationContext).getWorkInfosForUniqueWorkLiveData(uniqueName(project))
 
     internal fun projectKey() = KEY_PROJECT
     internal fun taskKey() = KEY_TASK
