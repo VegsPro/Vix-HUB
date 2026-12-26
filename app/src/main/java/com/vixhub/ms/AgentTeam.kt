@@ -292,6 +292,20 @@ object AgentTeamRunner {
     }
 
     @Synchronized
+    fun failRun(project: String, expectedRunId: String, message: String) {
+        val current = mutableStates.value[project]
+        if (current?.runId != expectedRunId) return
+        activeJobs.remove(project)?.cancel()
+        update(project, current.copy(
+            running = false,
+            stage = "Ошибка фоновой задачи",
+            error = message,
+            streamingAgent = "",
+            streamingText = ""
+        ))
+    }
+
+    @Synchronized
     fun stop(project: String, expectedRunId: String? = null) {
         val current = mutableStates.value[project]
         if (expectedRunId != null && current?.runId != expectedRunId) return
