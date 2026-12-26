@@ -31,9 +31,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.launch
 
-private val TeamPaper = Color(0xFFE9EEE8)
-private val TeamMuted = Color(0xFF929C94)
-private val TeamGreen = Color(0xFF9BCB83)
+private val TeamPaper = Color(0xFFEAF3FF)
+private val TeamMuted = Color(0xFF91A2B8)
+private val TeamGreen = Color(0xFF69AFFF)
+private val TeamGlass = Color(0xB3101C2D)
+private val TeamLine = Color(0xFF263B56)
 
 @Composable
 fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: ProjectFileStore, fallbackProvider: String,
@@ -155,7 +157,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 val selected = selectedHistoryId == item.id
                 Column(
                     Modifier.fillMaxWidth()
-                        .background(if (selected) Color(0xFF202A24) else Color.Transparent, RoundedCornerShape(7.dp))
+                        .background(if (selected) Color(0xFF13243A) else TeamGlass, RoundedCornerShape(9.dp))
                         .clickable { selectedHistoryId = if (selected) null else item.id }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
@@ -389,7 +391,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                         hunks.forEach { hunk ->
                             val selected = hunk.id in acceptedHunks[change.path].orEmpty()
                             Column(Modifier.fillMaxWidth().padding(top = 7.dp)
-                                .background(Color(0xFF171D19), RoundedCornerShape(7.dp)).padding(8.dp)) {
+                                .background(TeamGlass, RoundedCornerShape(8.dp)).padding(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(checked = selected, onCheckedChange = { checked ->
                                         val current = acceptedHunks[change.path].orEmpty()
@@ -535,29 +537,55 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             Text("ВЫВОД", color = TeamMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text(terminalOutput, color = TeamPaper, fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
         }
-        Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
-        Text(if (visibleRunState.running) visibleRunState.stage else backgroundStageText, color = TeamGreen, fontSize = 12.sp)
+        Text("ПАНЕЛЬ ПРОЦЕССА · АГЕНТЫ И МОДЕЛИ", color = TeamMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(if (visibleRunState.running) visibleRunState.stage else backgroundStageText,
+            color = TeamGreen, fontSize = 12.sp)
         if (visibleRunState.error.isNotBlank()) Text(visibleRunState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
-            items(visibleRunState.events) { event ->
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    Text(event.agent, color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text(event.message, color = TeamMuted, fontSize = 11.sp)
-                }
-            }
-            if (visibleRunState.streamingText.isNotBlank()) item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Text("ОТВЕТ ${visibleRunState.streamingAgent.uppercase()} · ПЕЧАТАЕТСЯ",
-                        color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text(visibleRunState.streamingText, color = TeamPaper, fontSize = 12.sp)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(profiles.filter { it.enabled }, key = { it.id }) { profile ->
+                val agentEvents = visibleRunState.events.filter { it.agent == profile.name }
+                val isStreaming = visibleRunState.streamingAgent == profile.name && visibleRunState.streamingText.isNotBlank()
+                val isActive = isStreaming || (visibleRunState.running && agentEvents.lastOrNull()?.message?.let {
+                    it.contains("…") || it.contains("Работаю") || it.contains("Проверяю") || it.contains("доработ")
+                } == true)
+                Column(
+                    Modifier.fillMaxWidth().background(TeamGlass, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 11.dp, vertical = 9.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AgentAvatar(profile, 32.dp)
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(profile.name, color = TeamPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(profile.role, color = TeamMuted, fontSize = 9.sp)
+                        }
+                        Text(if (isStreaming) "ОТВЕЧАЕТ" else if (isActive) "В РАБОТЕ" else if (agentEvents.isNotEmpty()) "ЭТАП ЗАВЕРШЁН" else "ОЖИДАНИЕ",
+                            color = if (isActive) TeamGreen else TeamMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    val providerName = profile.provider.ifBlank { fallbackProvider }
+                    val modelName = profile.model.ifBlank { fallbackModel.ifBlank { "Модель не выбрана" } }
+                    Text("$providerName  ·  $modelName", color = TeamGreen, fontSize = 9.sp, maxLines = 1)
+                    agentEvents.takeLast(3).forEach { event ->
+                        Text(event.message, color = TeamMuted, fontSize = 10.sp, lineHeight = 15.sp,
+                            modifier = Modifier.padding(top = 4.dp))
+                    }
+                    if (isStreaming) {
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp), color = TeamLine)
+                        Text("ПОТОК ОТВЕТА", color = TeamGreen, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        Text(visibleRunState.streamingText, color = TeamPaper, fontSize = 10.sp, lineHeight = 15.sp)
+                    }
                 }
             }
             if (visibleRunState.result.isNotBlank()) item {
-                Spacer(Modifier.height(8.dp))
-                Text("ИТОГ BOSS", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Text(visibleRunState.result, color = TeamPaper, fontSize = 12.sp)
+                Column(Modifier.fillMaxWidth().background(Color(0xFF10243A), RoundedCornerShape(10.dp)).padding(12.dp)) {
+                    Text("ИТОГ BOSS", color = TeamGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(visibleRunState.result, color = TeamPaper, fontSize = 11.sp, lineHeight = 16.sp)
+                }
             }
         }
+        Text("Здесь отображаются этапы, модели и видимые ответы агентов. Скрытые внутренние рассуждения провайдера недоступны через API.",
+            color = TeamMuted, fontSize = 9.sp)
         Text("Терминал работает только в папке выбранного проекта. Команды записи, установки пакетов, запуска скриптов и произвольный shell пока заблокированы.", color = TeamMuted, fontSize = 10.sp)
     }
 
