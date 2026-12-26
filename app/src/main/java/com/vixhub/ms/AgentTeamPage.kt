@@ -124,9 +124,15 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         }
     }
     var memoryEntries by remember(projectName) { mutableStateOf(AgentMemoryStore.load(prefs, projectName)) }
+    var historyEntries by remember(projectName) {
+        mutableStateOf(AgentTaskHistoryStore.list(context.filesDir, projectName))
+    }
+    var showHistory by remember(projectName) { mutableStateOf(false) }
+    var selectedHistoryId by remember(projectName) { mutableStateOf<String?>(null) }
     var memoryTitle by remember(projectName) { mutableStateOf("") }
     var memoryContent by remember(projectName) { mutableStateOf("") }
-    LaunchedEffect(visibleRunState.runId, visibleRunState.running, visibleRunState.result) {
+    LaunchedEffect(visibleRunState.runId, visibleRunState.running, visibleRunState.result, visibleRunState.error, workInfos) {
+        historyEntries = AgentTaskHistoryStore.list(context.filesDir, projectName)
         if (!visibleRunState.running && visibleRunState.result.isNotBlank()) {
             memoryEntries = AgentMemoryStore.load(prefs, projectName)
         }
@@ -137,7 +143,54 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         Spacer(Modifier.height(6.dp))
         Text("Команда агентов", color = TeamPaper, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Text("Проект: $projectName", color = TeamMuted, fontSize = 12.sp)
-        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("ИСТОРИЯ ЗАДАЧ · ${historyEntries.size}", Modifier.weight(1f),
+                color = TeamMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = { showHistory = !showHistory }) {
+                Text(if (showHistory) "Скрыть" else "Открыть")
+            }
+        }
+        if (showHistory) {
+            historyEntries.take(5).forEach { item ->
+                val selected = selectedHistoryId == item.id
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(if (selected) Color(0xFF202A24) else Color.Transparent, RoundedCornerShape(7.dp))
+                        .clickable { selectedHistoryId = if (selected) null else item.id }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.task, Modifier.weight(1f), color = TeamPaper, fontSize = 10.sp, maxLines = 1)
+                        Text(
+                            when (item.status) {
+                                "completed" -> "Готово"
+                                "running" -> "В работе"
+                                "queued" -> "В очереди"
+                                "cancelled" -> "Остановлено"
+                                else -> "Ошибка"
+                            },
+                            color = when (item.status) {
+                                "completed" -> TeamGreen
+                                "failed" -> Color(0xFFE59B8D)
+                                else -> TeamMuted
+                            }, fontSize = 9.sp
+                        )
+                    }
+                    if (selected) {
+                        if (item.result.isNotBlank()) Text(item.result, color = TeamPaper, fontSize = 10.sp, maxLines = 12)
+                        if (item.error.isNotBlank()) Text(item.error, color = Color(0xFFE59B8D), fontSize = 10.sp)
+                        Text(item.stage, color = TeamMuted, fontSize = 9.sp)
+                        TextButton(onClick = {
+                            AgentTaskHistoryStore.remove(context.filesDir, projectName, item.id)
+                            historyEntries = AgentTaskHistoryStore.list(context.filesDir, projectName)
+                            selectedHistoryId = null
+                        }) { Text("Удалить запись") }
+                    }
+                }
+            }
+            if (historyEntries.isEmpty()) Text("Здесь появятся завершённые и прерванные задачи.", color = TeamMuted, fontSize = 10.sp)
+        }
+        Spacer(Modifier.height(6.dp))
         Text("ПАМЯТЬ ПРОЕКТА · ${memoryEntries.size}", color = TeamMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         OutlinedTextField(memoryTitle, { memoryTitle = it }, Modifier.fillMaxWidth(),
             label = { Text("Короткая заметка / решение") }, singleLine = true)
