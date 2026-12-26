@@ -416,7 +416,6 @@ private fun ChatPage(
     provider: String, model: String, onSend: () -> Unit
 ) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val bringIntoView = androidx.compose.foundation.relocation.rememberBringIntoViewRequester()
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text("AI SESSION", color = Muted, fontSize = 10.sp, letterSpacing = 1.7.sp)
@@ -465,7 +464,7 @@ private fun ChatPage(
         ) {
             OutlinedTextField(
                 value = prompt, onValueChange = onPrompt,
-                modifier = Modifier.weight(1f).bringIntoViewRequester(bringIntoView),
+                modifier = Modifier.weight(1f),
                 placeholder = { Text("Сообщение для модели…") },
                 maxLines = 5,
                 shape = RoundedCornerShape(9.dp),
@@ -483,9 +482,6 @@ private fun ChatPage(
             ) {
                 Icon(Icons.Default.Send, null, tint = if (!busy && prompt.isNotBlank()) Green else Muted)
             }
-        }
-        androidx.compose.ui.platform.LocalSoftwareKeyboardController.current?.let { keyboard ->
-            androidx.compose.foundation.text.BasicTextField
         }
     }
 }
