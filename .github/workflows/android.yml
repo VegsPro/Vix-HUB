@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -37,12 +37,25 @@ jobs:
       - name: Build debug and release APKs
         run: |
           gradle --no-daemon assembleDebug assembleRelease
+      - name: Prepare clearly named installable APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk VixHub-0.1.0-debug.apk
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: VixHub-0.1.0-apks
           path: |
-            app/build/outputs/apk/debug/*.apk
+            VixHub-0.1.0-debug.apk
             app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Publish direct APK download
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: vixhub-build-${{ github.run_number }}
+        run: |
+          gh release create "$TAG_NAME" VixHub-0.1.0-debug.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "VixHub build #${{ github.run_number }}" \
+            --notes "Automatically built debug APK for commit ${{ github.sha }}."
