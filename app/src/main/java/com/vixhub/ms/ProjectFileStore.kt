@@ -68,8 +68,12 @@ class ProjectFileStore(private val filesDir: File) {
                     val text = runCatching { safeChild(project, relative).readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
                     val remaining = maxChars - output.length
                     if (remaining <= 0) return@forEach
+                    val sanitized = text
+                        .replace(Regex("""(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret|authorization)(\s*[=:]\s*["']?)[^\s"',}]+"""), "$1$2[REDACTED]")
+                        .replace(Regex("""(?i)Bearer\s+[A-Za-z0-9._~+/-]+=*"""), "Bearer [REDACTED]")
+                        .replace(Regex("""\b(ghp_|github_pat_|sk-|AIza)[A-Za-z0-9_-]{10,}"""), "[REDACTED]")
                     output.append("\n\n--- FILE: ").append(relative).append(" ---\n")
-                        .append(text.take(remaining.coerceAtMost(12 * 1024)))
+                        .append(sanitized.take(remaining.coerceAtMost(12 * 1024)))
                     count++
                 }
             }
