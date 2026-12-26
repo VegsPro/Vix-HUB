@@ -82,7 +82,11 @@ object AgentTeamRunner {
                 val model = p.model.ifBlank { fallbackModel }
                 require(model.isNotBlank()) { "Укажи модель для ${p.name} или общую модель в настройках." }
                 val key = SecretStore(prefs, agentKeyAlias(project, p.id)).read().ifBlank { fallbackKey }
-                val codingContract = if (p.id == "coder") " Если задача требует изменения файлов, в конце верни блок VIXHUB_FILES_JSON и валидный JSON вида {\\"files\\":[{\\"path\\":\\"relative/path\\",\\"content\\":\\"полное содержимое\\\"}]}. Не используй абсолютные пути, ../ или секреты. Если изменений нет, верни {\\"files\\":[]}." else ""
+                val codingContract = if (p.id == "coder") """
+                    Если задача требует изменения файлов, в конце верни блок VIXHUB_FILES_JSON и валидный JSON вида:
+                    {"files":[{"path":"relative/path","content":"полное содержимое файла"}]}
+                    Не используй абсолютные пути, ../ или секреты. Если изменений нет, верни {"files":[]}.
+                """.trimIndent() else ""
                 val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}" + codingContract + "\n\n$input"
                 return AiGateway.chat(p.provider.ifBlank { fallbackProvider },
                     p.endpoint.ifBlank { fallbackEndpoint }, model, key, prompt)
