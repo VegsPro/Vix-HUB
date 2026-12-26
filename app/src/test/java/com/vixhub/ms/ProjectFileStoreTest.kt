@@ -66,4 +66,53 @@ class ProjectFileStoreTest {
             root.deleteRecursively()
         }
     }
+    @Test
+    fun appliesApprovedChangeAndCanRollbackExistingFile() {
+        val root = Files.createTempDirectory("vixhub-rollback-existing").toFile()
+        try {
+            val store = ProjectFileStore(root)
+            store.write("demo", "src/Main.kt", "old content")
+            val rollbackId = store.applyWithRollback("demo", "src/Main.kt", "old content", true, "new content")
+            assertEquals("new content", store.read("demo", "src/Main.kt"))
+            assertEquals(1, store.rollbackRecords("demo").size)
+            store.rollback("demo", rollbackId)
+            assertEquals("old content", store.read("demo", "src/Main.kt"))
+            assertEquals(0, store.rollbackRecords("demo").size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rollbackRemovesFileCreatedByAgent() {
+        val root = Files.createTempDirectory("vixhub-rollback-new").toFile()
+        try {
+            val store = ProjectFileStore(root)
+            val rollbackId = store.applyWithRollback("demo", "created.txt", "", false, "new file")
+            assertEquals("new file", store.read("demo", "created.txt"))
+            store.rollback("demo", rollbackId)
+            assertFalse(store.exists("demo", "created.txt"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun refusesToApplyWhenFileChangedAfterProposal() {
+        val root = Files.createTempDirectory("vixhub-stale-proposal").toFile()
+        try {
+            val store = ProjectFileStore(root)
+            store.write("demo", "file.txt", "original")
+            store.write("demo", "file.txt", "changed externally")
+            val result = runCatching {
+                store.applyWithRollback("demo", "file.txt", "original", true, "agent version")
+            }
+            assertFalse(result.isSuccess)
+            assertEquals("changed externally", store.read("demo", "file.txt"))
+            assertEquals(0, store.rollbackRecords("demo").size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }
