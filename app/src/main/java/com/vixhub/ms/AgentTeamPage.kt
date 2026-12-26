@@ -213,6 +213,24 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 applyStatus = result.getOrElse { "Ошибка записи: ${it.message}" }
             }, enabled = approvedPaths.isNotEmpty() && !applyStatus.startsWith("Сохранено")) { Text("Записать выбранные файлы") }
             if (applyStatus.isNotBlank()) Text(applyStatus, color = TeamGreen, fontSize = 11.sp)
+            if (repoConfig.repository.isNotBlank()) {
+                OutlinedButton(onClick = {
+                    repoBusy = true
+                    scope.launch {
+                        runCatching {
+                            val selected = visibleRunState.pendingChanges.filter { it.path in approvedPaths }
+                            require(selected.isNotEmpty()) { "Выбери хотя бы один файл" }
+                            selected.forEach { change ->
+                                GitHubRepoClient.commitTextFile(repoConfig.repository, repoConfig.branch, change.path, change.content, repoToken, "VixHub: update ${change.path}")
+                            }
+                            "Отправлено в GitHub: ${selected.size} файл(ов)"
+                        }.onSuccess { repoStatus = it }.onFailure { repoStatus = "Ошибка GitHub: ${it.message}" }
+                        repoBusy = false
+                    }
+                }, enabled = !repoBusy && approvedPaths.isNotEmpty() && repoToken.isNotBlank()) {
+                    Text("Отправить выбранные файлы в GitHub")
+                }
+            }
         }
         Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
         Text(visibleRunState.stage, color = TeamGreen, fontSize = 12.sp)
@@ -264,6 +282,37 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 }) { Text("Добавить") }
             },
             dismissButton = { TextButton(onClick = { showAddAgent = false }) { Text("Отмена") } }
+        )
+    }
+    if (showSyncConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSyncConfirm = false },
+            title = { Text("Загрузить репозиторий?") },
+            text = { Text("Текстовые файлы выбранной ветки будут загружены в локальный проект. Совпадающие файлы будут перезаписаны.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSyncConfirm = false
+                    repoBusy = true
+                    scope.launch {
+                        runCatching {
+                            val entries = GitHubRepoClient.tree(repoConfig.repository, repoConfig.branch, repoToken)
+                                .filter { GitHubRepoClient.isTextCandidate(it.path) && it.size in 1..(256L * 1024) }
+                                .take(80)
+                            var saved = 0
+                            entries.forEach { entry ->
+                                runCatching {
+                                    val content = GitHubRepoClient.readTextFile(repoConfig.repository, repoConfig.branch, entry.path, repoToken)
+                                    fileStore.write(projectName, entry.path, content)
+                                    saved++
+                                }
+                            }
+                            "Загружено файлов: $saved из ${entries.size}"
+                        }.onSuccess { repoStatus = it }.onFailure { repoStatus = "Ошибка синхронизации: ${it.message}" }
+                        repoBusy = false
+                    }
+                }) { Text("Загрузить") }
+            },
+            dismissButton = { TextButton(onClick = { showSyncConfirm = false }) { Text("Отмена") } }
         )
     }
 }
