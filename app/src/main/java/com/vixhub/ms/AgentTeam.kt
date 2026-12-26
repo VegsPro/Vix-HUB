@@ -139,7 +139,7 @@ object AgentTeamRunner {
             val files = JSONObject(raw.substring(jsonStart, jsonEnd + 1)).optJSONArray("files") ?: JSONArray()
             (0 until minOf(files.length(), 20)).mapNotNull { index ->
                 val item = files.optJSONObject(index) ?: return@mapNotNull null
-                val path = item.optString("path").trim().replace('\\\\', '/')
+                val path = item.optString("path").trim().replace('\\', '/')
                 val content = item.optString("content")
                 val parts = path.split('/')
                 if (path.isBlank() || path.startsWith('/') || path.length > 240 ||
