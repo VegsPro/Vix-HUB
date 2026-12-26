@@ -34,6 +34,14 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     val visibleRunState = runStates[projectName] ?: AgentRunState(project = projectName)
     var approvedPaths by remember(visibleRunState.runId, visibleRunState.pendingChanges) { mutableStateOf(visibleRunState.pendingChanges.map { it.path }.toSet()) }
     var applyStatus by remember { mutableStateOf("") }
+    var repoConfig by remember(projectName) { mutableStateOf(ProjectRepoStore.load(prefs, projectName)) }
+    var repoToken by remember(projectName) { mutableStateOf(SecretStore(prefs, ProjectRepoStore.tokenAlias(projectName)).read()) }
+    var repoTokenInput by remember(projectName) { mutableStateOf("") }
+    var showRepoSettings by remember { mutableStateOf(false) }
+    var showSyncConfirm by remember { mutableStateOf(false) }
+    var repoStatus by remember { mutableStateOf("") }
+    var repoBusy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
         Text("PROJECT TEAM", color = TeamMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
@@ -45,8 +53,42 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("СОСТАВ КОМАНДЫ", color = TeamMuted, fontSize = 10.sp, modifier = Modifier.weight(1f))
             TextButton(onClick = { showAddAgent = true }, enabled = projectName.isNotBlank()) { Text("＋ Агент") }
+            TextButton(onClick = { showRepoSettings = !showRepoSettings }, enabled = projectName.isNotBlank()) { Text("GitHub") }
             TextButton(onClick = { showSettings = !showSettings }) {
                 Text(if (showSettings) "Скрыть настройки" else "Настроить роли")
+            }
+        }
+        if (showRepoSettings) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Text("РЕПОЗИТОРИЙ ПРОЕКТА", color = TeamMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(repoConfig.repository, { repoConfig = repoConfig.copy(repository = it) }, Modifier.fillMaxWidth(), label = { Text("owner/repository") }, singleLine = true)
+                OutlinedTextField(repoConfig.branch, { repoConfig = repoConfig.copy(branch = it) }, Modifier.fillMaxWidth(), label = { Text("Ветка") }, singleLine = true)
+                OutlinedTextField(repoTokenInput, { repoTokenInput = it }, Modifier.fillMaxWidth(), label = { Text("GitHub token (для приватных репозиториев и записи)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        repoBusy = true
+                        repoStatus = "Проверяю доступ к GitHub…"
+                        scope.launch {
+                            runCatching {
+                                val accessToken = repoTokenInput.trim().ifBlank { repoToken }
+                                val info = GitHubRepoClient.repository(repoConfig.repository, accessToken)
+                                repoConfig = repoConfig.copy(repository = info.fullName, branch = repoConfig.branch.ifBlank { info.defaultBranch })
+                                ProjectRepoStore.save(prefs, projectName, repoConfig)
+                                if (repoTokenInput.isNotBlank()) {
+                                    repoToken = repoTokenInput.trim()
+                                    SecretStore(prefs, ProjectRepoStore.tokenAlias(projectName)).write(repoToken)
+                                    repoTokenInput = ""
+                                }
+                                "Подключено: ${info.fullName} · ветка ${repoConfig.branch}"
+                            }.onSuccess { repoStatus = it }.onFailure { repoStatus = "Ошибка GitHub: ${it.message}" }
+                            repoBusy = false
+                        }
+                    }, enabled = !repoBusy && repoConfig.repository.isNotBlank()) { Text(if (repoBusy) "Проверка…" else "Проверить и связать") }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = { showSyncConfirm = true }, enabled = !repoBusy && repoConfig.repository.isNotBlank()) { Text("Загрузить файлы") }
+                }
+                if (repoStatus.isNotBlank()) Text(repoStatus, color = if (repoStatus.startsWith("Ошибка")) Color(0xFFE59B8D) else TeamMuted, fontSize = 11.sp)
+                Text("Токен хранится в Android Keystore. Для публичного чтения токен необязателен.", color = TeamMuted, fontSize = 10.sp)
             }
         }
         if (showSettings) {
