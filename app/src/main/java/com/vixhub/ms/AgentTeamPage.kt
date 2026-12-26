@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -77,6 +78,8 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var terminalError by remember(projectName) { mutableStateOf("") }
     var showTerminalConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var backgroundStatus by remember(projectName) { mutableStateOf("") }
     var memoryEntries by remember(projectName) { mutableStateOf(AgentMemoryStore.load(prefs, projectName)) }
     var memoryTitle by remember(projectName) { mutableStateOf("") }
     var memoryContent by remember(projectName) { mutableStateOf("") }
@@ -232,15 +235,27 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             Button(onClick = {
                 applyStatus = ""
                 AgentTeamStore.save(prefs, projectName, profiles)
-                AgentTeamRunner.start(prefs, projectName, fileStore, task, profiles, fallbackProvider,
-                    fallbackEndpoint, fallbackModel, fallbackKey)
-            }, enabled = !visibleRunState.running && projectName.isNotBlank() && task.isNotBlank()) {
+                runCatching {
+                    AgentTeamWorkManager.enqueue(context, projectName, task)
+                }.onSuccess {
+                    backgroundStatus = "Задача поставлена в очередь фонового выполнения."
+                }.onFailure {
+                    backgroundStatus = "Не удалось запустить: ${it.message ?: "ошибка"}"
+                }
+            }, enabled = !visibleRunState.running && projectName.isNotBlank() &&
+                task.isNotBlank() && task.length <= 7000) {
                 Text("Запустить команду")
             }
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { AgentTeamRunner.stop(projectName) }, enabled = visibleRunState.running) {
+            OutlinedButton(onClick = { AgentTeamWorkManager.cancel(context, projectName) }, enabled = visibleRunState.running) {
                 Text("Остановить")
             }
+        }
+        if (task.length > 7000) {
+            Text("Слишком длинная задача: сократи описание до 7000 символов.", color = Color(0xFFE59B8D), fontSize = 10.sp)
+        }
+        if (backgroundStatus.isNotBlank()) {
+            Text(backgroundStatus, color = TeamMuted, fontSize = 10.sp)
         }
         Spacer(Modifier.height(10.dp))
         if (visibleRunState.pendingChanges.isNotEmpty()) {
