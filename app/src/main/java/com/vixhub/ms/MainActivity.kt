@@ -428,7 +428,7 @@ private fun ChatPage(
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(7.dp).background(if (busy) Green else Color(0xFF54718F), CircleShape))
+            Box(Modifier.size(7.dp).background(if (busy) Green else Color(0xFF54718F), androidx.compose.foundation.shape.CircleShape))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(provider, color = Paper, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
