@@ -48,6 +48,7 @@ object AgentTeamWorkManager {
             .addTag("vixhub-agent-team")
             .build()
 
+        AgentTeamCheckpointStore.clear(context.applicationContext.filesDir, project)
         AgentTeamRunner.markQueued(project, task, request.id.toString())
         try {
             WorkManager.getInstance(context.applicationContext)
@@ -66,6 +67,7 @@ object AgentTeamWorkManager {
     fun cancel(context: Context, project: String) {
         WorkManager.getInstance(context.applicationContext).cancelUniqueWork(uniqueName(project))
         AgentTeamRunner.stop(project)
+        AgentTeamCheckpointStore.clear(context.applicationContext.filesDir, project)
     }
 
     fun observe(context: Context, project: String): LiveData<List<WorkInfo>> =
@@ -97,10 +99,13 @@ class AgentTeamWorker(
             val endpoint = prefs.getString("endpoint", "") ?: ""
             val model = prefs.getString("model", "") ?: ""
             val apiKey = SecretStore(prefs).read()
+            val checkpoint = AgentTeamCheckpointStore.load(applicationContext.filesDir, project, task)
 
             val runId = AgentTeamRunner.start(
                 prefs, project, fileStore, task, profiles,
-                provider, endpoint, model, apiKey
+                provider, endpoint, model, apiKey,
+                checkpointRoot = applicationContext.filesDir,
+                resumeCheckpoint = checkpoint
             )
             activeRunId = runId
             if (runId.isBlank()) {
@@ -113,8 +118,12 @@ class AgentTeamWorker(
                 }[project]!!
             }
             if (completed.error.isNotBlank()) {
-                Result.failure(workDataOf("error" to completed.error.take(1000)))
+                val message = completed.error.take(1000)
+                val retryable = listOf("SocketTimeoutException", "UnknownHostException", "ConnectException", "HTTP 429", "HTTP 5")
+                    .any { message.contains(it, ignoreCase = true) }
+                if (retryable) Result.retry() else Result.failure(workDataOf("error" to message))
             } else {
+                AgentTeamCheckpointStore.clear(applicationContext.filesDir, project)
                 Result.success()
             }
         } catch (timeout: TimeoutCancellationException) {
