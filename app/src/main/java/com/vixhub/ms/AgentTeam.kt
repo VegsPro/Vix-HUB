@@ -82,11 +82,21 @@ object AgentTeamRunner {
 
     @Synchronized
     fun start(prefs: SharedPreferences, project: String, fileStore: ProjectFileStore, task: String, profiles: List<AgentProfile>,
-        fallbackProvider: String, fallbackEndpoint: String, fallbackModel: String, fallbackKey: String): String {
+        fallbackProvider: String, fallbackEndpoint: String, fallbackModel: String, fallbackKey: String,
+        checkpointRoot: java.io.File? = null, resumeCheckpoint: AgentTeamCheckpoint? = null): String {
         if (task.isBlank()) return ""
         activeJobs[project]?.cancel()
-        val runId = java.util.UUID.randomUUID().toString()
-        update(project, AgentRunState(running = true, project = project, task = task, stage = "Запуск команды", runId = runId))
+        val validCheckpoint = resumeCheckpoint?.takeIf { it.project == project && it.task == task }
+        val runId = validCheckpoint?.runId ?: java.util.UUID.randomUUID().toString()
+        update(project, AgentRunState(
+            running = true,
+            project = project,
+            task = task,
+            stage = if (validCheckpoint == null) "Запуск команды" else "Восстанавливаю контрольную точку",
+            pendingChanges = validCheckpoint?.proposedChanges.orEmpty(),
+            pendingCommands = validCheckpoint?.proposedCommands.orEmpty(),
+            runId = runId
+        ))
         activeJobs[project] = appScope.launch {
             val workspaceContext = runCatching {
                 fileStore.snapshot(project, maxFiles = 12, maxChars = 16 * 1024)
@@ -94,6 +104,28 @@ object AgentTeamRunner {
             val projectMemory = runCatching { AgentMemoryStore.context(prefs, project) }
                 .getOrElse { "Не удалось загрузить память проекта." }
             val events = mutableListOf<AgentRunEvent>()
+            var checkpoint = validCheckpoint ?: AgentTeamCheckpoint(project = project, task = task, runId = runId)
+            val outputs = mutableListOf<Pair<AgentProfile, String>>()
+            checkpoint.outputs.forEach { saved ->
+                profiles.firstOrNull { it.id == saved.agentId }?.let { outputs += it to saved.content }
+            }
+            val completedSpecialistIds = checkpoint.completedSpecialistIds.toMutableSet()
+            var proposedChanges = checkpoint.proposedChanges
+            var proposedCommands = checkpoint.proposedCommands
+            var plan = checkpoint.plan
+
+            fun saveCheckpoint() {
+                checkpoint = checkpoint.copy(
+                    plan = plan,
+                    outputs = outputs.map { AgentCheckpointOutput(it.first.id, it.second) },
+                    completedSpecialistIds = completedSpecialistIds.toList(),
+                    proposedChanges = proposedChanges,
+                    proposedCommands = proposedCommands,
+                    updatedAt = System.currentTimeMillis()
+                )
+                checkpointRoot?.let { AgentTeamCheckpointStore.save(it, checkpoint) }
+            }
+
             fun log(agent: String, message: String) {
                 events += AgentRunEvent(agent, message)
                 val current = mutableStates.value[project] ?: return
@@ -141,14 +173,20 @@ object AgentTeamRunner {
                     ?: error("В команде должен быть включён Boss.")
                 val specialists = profiles.filter { it.enabled && it.id != "boss" }
                 require(specialists.isNotEmpty()) { "Добавь хотя бы одного специалиста." }
-                log(boss.name, "Формирую план задачи…")
-                val plan = ask(boss, "Проект: $project\nЗадача пользователя:\n$task\n\nСоставь план и сформулируй ожидаемый результат для каждого специалиста. Не утверждай, что можешь напрямую менять файлы или запускать тесты.")
+                if (plan.isBlank()) {
+                    log(boss.name, "Формирую план задачи…")
+                    plan = ask(boss, "Проект: $project\nЗадача пользователя:\n$task\n\nСоставь план и сформулируй ожидаемый результат для каждого специалиста. Не утверждай, что можешь напрямую менять файлы или запускать тесты.")
+                    saveCheckpoint()
+                } else {
+                    log(boss.name, "Восстановил сохранённый план.")
+                }
                 log(boss.name, "План готов. Передаю работу специалистам.")
-                val outputs = mutableListOf<Pair<AgentProfile, String>>()
-                var proposedChanges = emptyList<AgentFileChange>()
-                var proposedCommands = emptyList<AgentCommandProposal>()
                 specialists.forEach { specialist ->
                     currentCoroutineContext().ensureActive()
+                    if (specialist.id in completedSpecialistIds) {
+                        log(specialist.name, "Восстановил сохранённый результат специалиста.")
+                        return@forEach
+                    }
                     log(specialist.name, "Работаю над своей частью…")
                     val previous = outputs.joinToString("\n\n") { (agent, output) -> "Результат ${agent.name}:\n$output" }
                     val result = ask(specialist, "Проект: $project\nЗадача:\n$task\n\nПлан Boss:\n$plan\n\nРезультаты коллег:\n$previous\n\nВыполни свою часть. Явно укажи допущения.")
@@ -163,6 +201,8 @@ object AgentTeamRunner {
                         }
                         proposedCommands = parseCommandProposals(result)
                     }
+                    completedSpecialistIds += specialist.id
+                    saveCheckpoint()
                     log(specialist.name, "Результат передан Boss.")
                 }
                 // Controlled review loop: Tester critiques the current proposal, Boss decides
