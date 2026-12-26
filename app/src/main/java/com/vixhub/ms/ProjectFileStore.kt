@@ -4,6 +4,7 @@ import java.io.File
 
 data class ProjectEntry(val name: String, val relativePath: String, val directory: Boolean, val size: Long)
 data class ProjectRollbackRecord(val id: String, val path: String, val createdAt: Long)
+data class ProjectApprovedChange(val path: String, val expectedOriginal: String, val expectedExisted: Boolean, val newContent: String)
 
 class ProjectFileStore(private val filesDir: File) {
     private val projectsRoot = File(filesDir, "projects").apply { mkdirs() }
@@ -153,6 +154,45 @@ class ProjectFileStore(private val filesDir: File) {
         return id
     }
 
+    /** Validates every file before changing any of them and restores earlier writes on failure. */
+    fun applyBatchWithRollback(project: String, changes: List<ProjectApprovedChange>): List<String> {
+        require(changes.isNotEmpty()) { "Нет выбранных изменений" }
+        require(changes.size <= 40) { "За один раз можно применить не более 40 файлов" }
+        require(changes.map { it.path }.distinct().size == changes.size) { "В пакете есть повторяющиеся пути" }
+        data class Prepared(val change: ProjectApprovedChange, val target: File, val existed: Boolean, val current: String)
+        val prepared = changes.map { change ->
+            require(change.newContent.length <= 256 * 1024) { "Изменение ${change.path} больше 256 КБ" }
+            val target = safeChild(project, change.path)
+            val existsNow = target.isFile
+            require(existsNow == change.expectedExisted) { "Файл ${change.path} изменился после создания предложения. Обнови предложение." }
+            val current = if (existsNow) read(project, change.path) else ""
+            require(current == change.expectedOriginal) { "Файл ${change.path} изменился после создания предложения. Обнови предложение." }
+            Prepared(change, target, existsNow, current)
+        }
+        val projectName = safeProject(project).name
+        val projectRollbackRoot = File(rollbackRoot, projectName).canonicalFile
+        require(projectRollbackRoot.toPath().startsWith(rollbackRoot.canonicalFile.toPath())) { "Недопустимый путь резервной копии" }
+        projectRollbackRoot.mkdirs()
+        val records = mutableListOf<Pair<String, File>>()
+        try {
+            prepared.forEach { item ->
+                val id = java.util.UUID.randomUUID().toString()
+                val backup = File(projectRollbackRoot, id)
+                require(backup.mkdirs()) { "Не удалось создать точку отката для ${item.change.path}" }
+                records += id to backup
+                File(backup, "path").writeText(item.change.path, Charsets.UTF_8)
+                File(backup, "existed").writeText(item.existed.toString(), Charsets.UTF_8)
+                File(backup, "createdAt").writeText(System.currentTimeMillis().toString(), Charsets.UTF_8)
+                File(backup, "original").writeText(item.current, Charsets.UTF_8)
+            }
+            prepared.forEach { item -> writeAtomically(item.target, item.change.newContent) }
+            return records.map { it.first }
+        } catch (error: Throwable) {
+            prepared.forEach { item -> runCatching { if (item.existed) writeAtomically(item.target, item.current) else if (item.target.exists()) item.target.delete() } }
+            records.forEach { it.second.deleteRecursively() }
+            throw error
+        }
+    }
     fun rollbackRecords(project: String): List<ProjectRollbackRecord> {
         val projectName = safeProject(project).name
         val folder = File(rollbackRoot, projectName)
