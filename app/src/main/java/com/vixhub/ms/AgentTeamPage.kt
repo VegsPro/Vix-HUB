@@ -32,6 +32,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var newAgentInstructions by remember { mutableStateOf("") }
     val runStates by AgentTeamRunner.states.collectAsState()
     val visibleRunState = runStates[projectName] ?: AgentRunState(project = projectName)
+    var approvedPaths by remember(visibleRunState.runId) { mutableStateOf(visibleRunState.pendingChanges.map { it.path }.toSet()) }
     var applyStatus by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
@@ -136,11 +137,16 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         if (visibleRunState.pendingChanges.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             Text("ПРЕДЛОЖЕННЫЕ ИЗМЕНЕНИЯ", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("Coder подготовил ${visibleRunState.pendingChanges.size} файл(ов). Ничего не записано без твоего подтверждения.",
+            Text("Выбери файлы, которые нужно записать. Непомеченные останутся без изменений.",
                 color = TeamMuted, fontSize = 11.sp)
             visibleRunState.pendingChanges.forEach { change ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                    Text(change.path, color = TeamPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = change.path in approvedPaths, onCheckedChange = { checked ->
+                            approvedPaths = if (checked) approvedPaths + change.path else approvedPaths - change.path
+                        })
+                        Text(change.path, color = TeamPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     Text(change.content.take(360).let { if (change.content.length > 360) "$it…" else it },
                         color = TeamMuted, fontSize = 10.sp, maxLines = 5)
                 }
@@ -148,11 +154,11 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             }
             Button(onClick = {
                 val result = runCatching {
-                    visibleRunState.pendingChanges.forEach { fileStore.write(projectName, it.path, it.content) }
-                    "Сохранено файлов: ${visibleRunState.pendingChanges.size}"
+                    visibleRunState.pendingChanges.filter { it.path in approvedPaths }.forEach { fileStore.write(projectName, it.path, it.content) }
+                    "Сохранено файлов: ${visibleRunState.pendingChanges.count { it.path in approvedPaths }}"
                 }
                 applyStatus = result.getOrElse { "Ошибка записи: ${it.message}" }
-            }, enabled = !applyStatus.startsWith("Сохранено")) { Text("Подтвердить и записать файлы") }
+            }, enabled = approvedPaths.isNotEmpty() && !applyStatus.startsWith("Сохранено")) { Text("Записать выбранные файлы") }
             if (applyStatus.isNotBlank()) Text(applyStatus, color = TeamGreen, fontSize = 11.sp)
         }
         Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
