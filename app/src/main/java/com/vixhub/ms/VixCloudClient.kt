@@ -71,9 +71,9 @@ object VixCloudClient {
         }.sortedBy { it.name.lowercase() }
     }
 
-    suspend fun files(baseUrl: String, token: String, folder: String): List<RemoteFile> {
+    suspend fun files(baseUrl: String, token: String, folder: String, folderKey: String = ""): List<RemoteFile> {
         val url = "${baseUrl.trimEnd('/')}/list/${enc(folder)}"
-        val raw = request(url, token)
+        val raw = request(url, token, headers = folderHeaders(folderKey))
         val arr = when {
             raw.trim().startsWith("[") -> JSONArray(raw)
             else -> JSONObject(raw).optJSONArray("files")
@@ -90,7 +90,44 @@ object VixCloudClient {
         }.sortedBy { it.name.lowercase() }
     }
 
-    suspend fun deleteFile(baseUrl: String, token: String, folder: String, name: String) {
-        request("${baseUrl.trimEnd('/')}/download/${enc(folder)}/${enc(name)}", token, "DELETE")
+    private fun folderHeaders(folderKey: String): Map<String, String> =
+        if (folderKey.isBlank()) emptyMap() else mapOf("X-Folder-Key" to folderKey)
+
+    suspend fun downloadBytes(
+        baseUrl: String,
+        token: String,
+        folder: String,
+        name: String,
+        folderKey: String = ""
+    ): ByteArray = withContext(Dispatchers.IO) {
+        val keyQuery = if (folderKey.isBlank()) "" else "?key=${enc(folderKey)}"
+        val url = "${baseUrl.trimEnd('/')}/download/${enc(folder)}/${enc(name)}$keyQuery"
+        val builder = Request.Builder().url(url).get()
+        if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
+        folderHeaders(folderKey).forEach { (header, value) -> builder.header(header, value) }
+        http.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                val message = response.body?.string().orEmpty().take(500)
+                error("HTTP ${response.code}: $message")
+            }
+            response.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
+    suspend fun downloadText(
+        baseUrl: String, token: String, folder: String, name: String, folderKey: String = ""
+    ): String = downloadBytes(baseUrl, token, folder, name, folderKey).toString(Charsets.UTF_8)
+
+    suspend fun deleteFile(
+        baseUrl: String, token: String, folder: String, name: String, folderKey: String = ""
+    ) {
+        val url = "${baseUrl.trimEnd('/')}/download/${enc(folder)}/${enc(name)}"
+        val builder = Request.Builder().url(url).delete()
+        if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
+        folderHeaders(folderKey).forEach { (header, value) -> builder.header(header, value) }
+        http.newCall(builder.build()).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) error("HTTP ${response.code}: ${body.take(500)}")
+        }
     }
 }
