@@ -25,6 +25,7 @@ internal object AgentTaskHistoryStore {
     private const val MAX_ENTRIES = 30
     private const val MAX_RESULT = 24_000
     private const val MAX_EVENTS = 80
+    private const val MAX_PROPOSAL_BYTES_PER_TASK = 512 * 1024
 
     private fun file(root: File, project: String): File {
         require(project.isNotBlank())
@@ -108,6 +109,18 @@ internal object AgentTaskHistoryStore {
         val current = list(root, project).toMutableList()
         val index = current.indexOfFirst { it.id == entry.id }
         val previous = current.getOrNull(index)
+        var proposalBytes = 0
+        val safeChanges = entry.pendingChanges.take(40).filter { change ->
+            val bytes = change.content.toByteArray(Charsets.UTF_8).size +
+                change.originalContent.toByteArray(Charsets.UTF_8).size
+            val allowed = change.path.isNotBlank() && !ProjectFileStore.isSensitivePath(change.path) &&
+                change.path.none { it.isISOControl() || it == '\\' } &&
+                change.path.length <= 240 && change.content.length <= 256 * 1024 &&
+                change.originalContent.length <= 256 * 1024 &&
+                proposalBytes + bytes <= MAX_PROPOSAL_BYTES_PER_TASK
+            if (allowed) proposalBytes += bytes
+            allowed
+        }
         val safe = entry.copy(
             task = clean(entry.task, 8_000),
             status = clean(entry.status, 32),
@@ -117,11 +130,7 @@ internal object AgentTaskHistoryStore {
             events = entry.events.takeLast(MAX_EVENTS).map {
                 it.copy(agent = clean(it.agent, 80), message = clean(it.message, 500))
             },
-            pendingChanges = entry.pendingChanges.take(40).filter {
-                it.path.isNotBlank() && !ProjectFileStore.isSensitivePath(it.path) &&
-                    it.path.none { ch -> ch.isISOControl() || ch == '\\' } && it.path.length <= 240 && it.content.length <= 256 * 1024 &&
-                    it.originalContent.length <= 256 * 1024
-            },
+            pendingChanges = safeChanges,
             pendingCommands = entry.pendingCommands.take(10).filter {
                 it.purpose.isNotBlank() && runCatching { SafeTerminalPolicy.parse(it.command) }.isSuccess
             },
