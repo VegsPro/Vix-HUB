@@ -51,7 +51,13 @@ object AgentTeamStore {
     }
 }
 
-data class AgentFileChange(val path: String, val content: String)
+data class AgentFileChange(
+    val path: String,
+    val content: String,
+    val originalContent: String = "",
+    val existedAtProposal: Boolean = false,
+    val baselineCaptured: Boolean = false
+)
 data class AgentCommandProposal(val command: String, val purpose: String)
 data class AgentRunEvent(val agent: String, val message: String, val timestamp: Long = System.currentTimeMillis())
 data class AgentRunState(
@@ -123,7 +129,13 @@ object AgentTeamRunner {
                     val result = ask(specialist, "Проект: $project\nЗадача:\n$task\n\nПлан Boss:\n$plan\n\nРезультаты коллег:\n$previous\n\nВыполни свою часть. Явно укажи допущения.")
                     outputs += specialist to result
                     if (specialist.id == "coder") {
-                        proposedChanges = parseFileChanges(result)
+                        proposedChanges = parseFileChanges(result).mapNotNull { change ->
+                            runCatching {
+                                val existed = fileStore.exists(project, change.path)
+                                val original = if (existed) fileStore.read(project, change.path) else ""
+                                change.copy(originalContent = original, existedAtProposal = existed, baselineCaptured = true)
+                            }.getOrNull()
+                        }
                         proposedCommands = parseCommandProposals(result)
                     }
                     log(specialist.name, "Результат передан Boss.")
