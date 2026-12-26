@@ -20,7 +20,7 @@ object AgentMemoryStore {
     private const val MAX_CONTEXT = 6000
 
     private fun key(project: String): String =
-        "agent_memory_" + project.replace(Regex("[^A-Za-z0-9_]"), "_").take(48)
+        "agent_memory_" + project.replace(Regex("[^A-Za-z0-9_]"), "_").take(40) + "_" + project.hashCode().toString(16)
 
     private fun clean(value: String, limit: Int): String {
         var result = value
@@ -88,7 +88,7 @@ object AgentMemoryStore {
     fun context(prefs: SharedPreferences, project: String): String {
         val entries = load(prefs, project).takeLast(20)
         if (entries.isEmpty()) return "Память проекта пока пуста."
-        val rendered = entries.joinToString("\\n") {
+        val rendered = entries.joinToString("\n") {
             "[${it.type}] ${it.title}: ${it.content}"
         }
         return if (rendered.length <= MAX_CONTEXT) rendered else rendered.takeLast(MAX_CONTEXT)
