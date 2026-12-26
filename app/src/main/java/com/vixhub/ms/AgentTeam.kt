@@ -112,13 +112,14 @@ object AgentTeamRunner {
             val projectMemory = runCatching { AgentMemoryStore.context(prefs, project) }
                 .getOrElse { "Не удалось загрузить память проекта." }
             val events = mutableListOf<AgentRunEvent>()
+            val historyId = workId?.takeIf { it.isNotBlank() } ?: runId
             val historyCreatedAt = checkpointRoot?.let { root ->
-                AgentTaskHistoryStore.list(root, project).firstOrNull { it.id == runId }?.createdAt
+                AgentTaskHistoryStore.list(root, project).firstOrNull { it.id == historyId }?.createdAt
             } ?: System.currentTimeMillis()
             fun persistHistory(status: String, stage: String, result: String = "", error: String = "") {
                 checkpointRoot?.let { root ->
                     AgentTaskHistoryStore.upsert(root, project, AgentTaskHistoryEntry(
-                        id = runId, task = task, status = status, stage = stage,
+                        id = historyId, task = task, status = status, stage = stage,
                         result = result, error = error, events = events.toList(),
                         createdAt = historyCreatedAt
                     ))
