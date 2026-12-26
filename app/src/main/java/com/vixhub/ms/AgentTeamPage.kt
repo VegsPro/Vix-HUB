@@ -165,7 +165,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             Button(onClick = {
                 applyStatus = ""
                 AgentTeamStore.save(prefs, projectName, profiles)
-                AgentTeamRunner.start(prefs, projectName, task, profiles, fallbackProvider,
+                AgentTeamRunner.start(prefs, projectName, fileStore, task, profiles, fallbackProvider,
                     fallbackEndpoint, fallbackModel, fallbackKey)
             }, enabled = !visibleRunState.running && projectName.isNotBlank() && task.isNotBlank()) {
                 Text("Запустить команду")
