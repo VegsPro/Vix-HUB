@@ -117,24 +117,26 @@ object AgentTeamRunner {
             }
             val events = previousHistory?.events?.toMutableList() ?: mutableListOf()
             val historyCreatedAt = previousHistory?.createdAt ?: System.currentTimeMillis()
-            fun persistHistory(status: String, stage: String, result: String = "", error: String = "") {
-                checkpointRoot?.let { root ->
-                    AgentTaskHistoryStore.upsert(root, project, AgentTaskHistoryEntry(
-                        id = historyId, task = task, status = status, stage = stage,
-                        result = result, error = error, events = events.toList(),
-                        createdAt = historyCreatedAt
-                    ))
-                }
-            }
             var checkpoint = validCheckpoint ?: AgentTeamCheckpoint(project = project, task = task, runId = runId, workId = workId.orEmpty())
             val outputs = mutableListOf<Pair<AgentProfile, String>>()
             checkpoint.outputs.forEach { saved ->
                 profiles.firstOrNull { it.id == saved.agentId }?.let { outputs += it to saved.content }
             }
             val completedSpecialistIds = checkpoint.completedSpecialistIds.toMutableSet()
-            var proposedChanges = checkpoint.proposedChanges
-            var proposedCommands = checkpoint.proposedCommands
+            var proposedChanges = previousHistory?.pendingChanges?.takeIf { it.isNotEmpty() } ?: checkpoint.proposedChanges
+            var proposedCommands = previousHistory?.pendingCommands?.takeIf { it.isNotEmpty() } ?: checkpoint.proposedCommands
             var plan = checkpoint.plan
+            fun persistHistory(status: String, stage: String, result: String = "", error: String = "") {
+                checkpointRoot?.let { root ->
+                    AgentTaskHistoryStore.upsert(root, project, AgentTaskHistoryEntry(
+                        id = historyId, task = task, status = status, stage = stage,
+                        result = result, error = error, events = events.toList(),
+                        pendingChanges = proposedChanges,
+                        pendingCommands = proposedCommands,
+                        createdAt = historyCreatedAt
+                    ))
+                }
+            }
 
             fun saveCheckpoint() {
                 checkpoint = checkpoint.copy(
@@ -345,6 +347,24 @@ object AgentTeamRunner {
             }
         }
         return runId
+    }
+
+    @Synchronized
+    fun restoreHistory(project: String, entry: AgentTaskHistoryEntry) {
+        if (project.isBlank()) return
+        if (mutableStates.value[project]?.running == true) return
+        update(project, AgentRunState(
+            running = false,
+            project = project,
+            task = entry.task,
+            stage = entry.stage,
+            events = entry.events,
+            result = entry.result,
+            error = entry.error,
+            pendingChanges = entry.pendingChanges,
+            pendingCommands = entry.pendingCommands,
+            runId = entry.id
+        ))
     }
 
     @Synchronized
