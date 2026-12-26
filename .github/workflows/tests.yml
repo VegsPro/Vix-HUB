@@ -33,5 +33,5 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Run unit tests (no APK packaging)
-        run: gradle --no-daemon testDebugUnitTest
+      - name: Run unit tests and Android lint (no APK packaging)
+        run: gradle --no-daemon testDebugUnitTest lintDebug
