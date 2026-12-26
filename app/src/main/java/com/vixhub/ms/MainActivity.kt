@@ -243,7 +243,7 @@ private fun ProjectFilesPage(project: String, store: ProjectFileStore) {
                         Text(entry.name, Modifier.weight(1f), color = Paper, fontSize = 13.sp)
                         if (!entry.directory) Text("${entry.size} B", color = Muted, fontSize = 10.sp)
                     }
-                    HorizontalDivider(color = Color(0xFF29312B))
+                    HorizontalDivider(color = GlassLine)
                 }
                 if (entries.isEmpty()) item { Text("Папка пуста. Создай первый файл.", color = Muted, modifier = Modifier.padding(12.dp)) }
             }
@@ -331,7 +331,7 @@ private fun VixCloudPage(tokenStore: SecretStore) {
         }
         Spacer(Modifier.height(10.dp))
         Text(status, color = if (status.startsWith("Ошибка")) Color(0xFFE59B8D) else Muted, fontSize = 12.sp)
-        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Color(0xFF29312B))
+        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = GlassLine)
         Text(if (selectedFolder.isBlank()) "ПАПКИ" else "ФАЙЛЫ / $selectedFolder",
             color = Muted, fontSize = 10.sp, letterSpacing = 1.2.sp)
         Spacer(Modifier.height(6.dp))
@@ -357,7 +357,7 @@ private fun VixCloudPage(tokenStore: SecretStore) {
                         if (group.protected) Icon(Icons.Default.Lock, null, tint = Muted, modifier = Modifier.size(16.dp))
                         Icon(Icons.Default.ChevronRight, null, tint = Muted)
                     }
-                    HorizontalDivider(color = Color(0xFF29312B))
+                    HorizontalDivider(color = GlassLine)
                 }
             } else {
                 items(files, key = { it.name }) { file ->
@@ -367,7 +367,7 @@ private fun VixCloudPage(tokenStore: SecretStore) {
                         Text(file.name, Modifier.weight(1f), color = Paper, fontSize = 13.sp)
                         Text(file.size?.let { "${it} B" } ?: "", color = Muted, fontSize = 10.sp)
                     }
-                    HorizontalDivider(color = Color(0xFF29312B))
+                    HorizontalDivider(color = GlassLine)
                 }
             }
         }
@@ -407,7 +407,7 @@ private fun AgentRow(name: String, description: String, role: String) {
         }
         Text(role, color = Green, fontSize = 10.sp)
     }
-    HorizontalDivider(color = Color(0xFF29312B))
+    HorizontalDivider(color = GlassLine)
 }
 
 @Composable
