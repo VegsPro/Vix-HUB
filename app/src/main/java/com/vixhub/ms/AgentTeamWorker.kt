@@ -49,7 +49,7 @@ object AgentTeamWorkManager {
             .build()
 
         AgentTeamCheckpointStore.clear(context.applicationContext.filesDir, project)
-        AgentTeamRunner.markQueued(project, task, request.id.toString())
+        AgentTeamRunner.markQueued(project, task, request.id.toString(), context.applicationContext.filesDir)
         try {
             WorkManager.getInstance(context.applicationContext)
                 .enqueueUniqueWork(uniqueName(project), ExistingWorkPolicy.REPLACE, request)
@@ -57,7 +57,8 @@ object AgentTeamWorkManager {
             AgentTeamRunner.failQueued(
                 project,
                 request.id.toString(),
-                error.message ?: "Не удалось поставить задачу в очередь."
+                error.message ?: "Не удалось поставить задачу в очередь.",
+                context.applicationContext.filesDir
             )
             throw error
         }
@@ -135,7 +136,7 @@ class AgentTeamWorker(
             throw cancelled
         } catch (error: Throwable) {
             val message = error.message ?: error::class.java.simpleName
-            if (activeRunId.isBlank()) AgentTeamRunner.failQueued(project, id.toString(), message)
+            if (activeRunId.isBlank()) AgentTeamRunner.failQueued(project, id.toString(), message, applicationContext.filesDir)
             else AgentTeamRunner.failRun(project, activeRunId, message)
             Result.failure(workDataOf("error" to (error.message ?: "Неизвестная ошибка").take(1000)))
         }
