@@ -376,7 +376,7 @@ object AgentTeamRunner {
                 val content = item.optString("content")
                 val parts = path.split('/')
                 if (path.isBlank() || path.startsWith('/') || path.length > 240 ||
-                    parts.any { it == ".." || it.isBlank() } || content.length > 256 * 1024) null
+                    parts.any { it == ".." || it.isBlank() } || ProjectFileStore.isSensitivePath(path) || content.length > 256 * 1024) null
                 else AgentFileChange(path, content)
             }
         }.getOrDefault(emptyList())
