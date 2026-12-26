@@ -47,8 +47,17 @@ object AgentTeamWorkManager {
             .build()
 
         AgentTeamRunner.markQueued(project, task, request.id.toString())
-        WorkManager.getInstance(context.applicationContext)
-            .enqueueUniqueWork(uniqueName(project), ExistingWorkPolicy.REPLACE, request)
+        try {
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniqueWork(uniqueName(project), ExistingWorkPolicy.REPLACE, request)
+        } catch (error: Throwable) {
+            AgentTeamRunner.failQueued(
+                project,
+                request.id.toString(),
+                error.message ?: "Не удалось поставить задачу в очередь."
+            )
+            throw error
+        }
         return request.id
     }
 
