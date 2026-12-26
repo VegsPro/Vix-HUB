@@ -7,6 +7,25 @@ data class ProjectRollbackRecord(val id: String, val path: String, val createdAt
 data class ProjectApprovedChange(val path: String, val expectedOriginal: String, val expectedExisted: Boolean, val newContent: String)
 
 class ProjectFileStore(private val filesDir: File) {
+    companion object {
+        fun isSensitivePath(relative: String): Boolean {
+            val lower = relative.replace('\\\\', '/').lowercase()
+            val name = lower.substringAfterLast('/')
+            return name in setOf(
+                "local.properties", "keystore.properties", "gradle.properties",
+                "google-services.json", ".npmrc", ".pypirc", ".netrc",
+                ".git-credentials", "id_rsa", "id_ed25519"
+            ) || name.startsWith(".env") ||
+                lower.startsWith("secrets/") || lower.contains("/secrets/") ||
+                lower.contains("secret") || lower.contains("credential") ||
+                lower.contains("token") || lower.contains("api_key") ||
+                lower.contains("apikey") || lower.contains("service-account") ||
+                lower.endsWith(".keystore") || lower.endsWith(".jks") ||
+                lower.endsWith(".pem") || lower.endsWith(".p12") ||
+                lower.endsWith(".pfx") || lower.endsWith(".p8") ||
+                lower.endsWith(".ppk")
+        }
+    }
     private val projectsRoot = File(filesDir, "projects").apply { mkdirs() }
     private val rollbackRoot = File(filesDir, "rollbacks").apply { mkdirs() }
 
@@ -63,13 +82,7 @@ class ProjectFileStore(private val filesDir: File) {
                     val lower = relative.lowercase()
                     val name = child.name.lowercase()
                     val ext = child.name.substringAfterLast('.', "").lowercase()
-                    if (name in setOf("local.properties", "keystore.properties", "gradle.properties", "google-services.json", ".npmrc", ".pypirc", ".netrc", ".git-credentials", "id_rsa", "id_ed25519") ||
-                        lower.contains("/secrets/") || name.startsWith(".env") ||
-                        lower.contains("secret") || lower.contains("credential") || lower.contains("token") ||
-                        lower.contains("api_key") || lower.contains("apikey") || lower.contains("service-account") ||
-                        lower.endsWith(".keystore") || lower.endsWith(".jks") || lower.endsWith(".pem") ||
-                        lower.endsWith(".p12") || lower.endsWith(".pfx") ||
-                        ext !in allowedExtensions || child.length() > 12 * 1024) return@forEach
+                    if (isSensitivePath(relative) || ext !in allowedExtensions || child.length() > 12 * 1024) return@forEach
                     val text = runCatching { safeChild(project, relative).readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
                     val remaining = maxChars - output.length
                     if (remaining <= 0) return@forEach
@@ -128,6 +141,7 @@ class ProjectFileStore(private val filesDir: File) {
         expectedExisted: Boolean,
         newContent: String
     ): String {
+        require(!isSensitivePath(relative)) { "Изменения секретных и служебных файлов запрещены" }
         require(newContent.length <= 256 * 1024) { "Изменение больше 256 КБ" }
         val target = safeChild(project, relative)
         val existsNow = target.isFile
@@ -161,6 +175,7 @@ class ProjectFileStore(private val filesDir: File) {
         require(changes.map { it.path }.distinct().size == changes.size) { "В пакете есть повторяющиеся пути" }
         data class Prepared(val change: ProjectApprovedChange, val target: File, val existed: Boolean, val current: String)
         val prepared = changes.map { change ->
+            require(!isSensitivePath(change.path)) { "Изменения секретных и служебных файлов запрещены: ${change.path}" }
             require(change.newContent.length <= 256 * 1024) { "Изменение ${change.path} больше 256 КБ" }
             val target = safeChild(project, change.path)
             val existsNow = target.isFile
