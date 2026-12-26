@@ -350,7 +350,7 @@ object AgentTeamRunner {
     }
 
     @Synchronized
-    fun restoreHistory(project: String, entry: AgentTaskHistoryEntry) {
+    internal fun restoreHistory(project: String, entry: AgentTaskHistoryEntry) {
         if (project.isBlank()) return
         if (mutableStates.value[project]?.running == true) return
         update(project, AgentRunState(
