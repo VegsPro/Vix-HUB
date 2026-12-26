@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 data class ProjectRepoConfig(
     val repository: String = "",
-    val branch: String = "main"
+    val branch: String = ""
 )
 
 object ProjectRepoStore {
@@ -21,7 +21,7 @@ object ProjectRepoStore {
             val json = JSONObject(raw)
             ProjectRepoConfig(
                 repository = json.optString("repository"),
-                branch = json.optString("branch", "main")
+                branch = json.optString("branch")
             )
         }.getOrDefault(ProjectRepoConfig())
     }
@@ -30,7 +30,7 @@ object ProjectRepoStore {
         prefs.edit().putString(
             configKey(project),
             JSONObject().put("repository", config.repository.trim())
-                .put("branch", config.branch.trim().ifBlank { "main" }).toString()
+                .put("branch", config.branch.trim()).toString()
         ).apply()
     }
 }
