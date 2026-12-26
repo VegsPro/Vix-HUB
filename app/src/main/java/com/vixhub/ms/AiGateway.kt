@@ -86,7 +86,7 @@ object AiGateway {
         }
     }
 
-    private fun extractStreamText(provider: String, data: String): String {
+    internal fun extractStreamText(provider: String, data: String): String {
         if (data.isBlank() || data == "[DONE]") return ""
         return runCatching {
             val json = JSONObject(data)
