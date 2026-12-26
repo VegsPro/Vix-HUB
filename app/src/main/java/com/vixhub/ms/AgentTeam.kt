@@ -196,7 +196,7 @@ object AgentTeamRunner {
                 }
                 // Persist a short, user-visible response excerpt for the per-agent activity panel.
                 log(p.name, "Ответ модели: " + response.take(1100))
-                response
+                return response
             }
             try {
                 val boss = profiles.firstOrNull { it.id == "boss" && it.enabled }
