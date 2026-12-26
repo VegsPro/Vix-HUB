@@ -339,8 +339,21 @@ object AgentTeamRunner {
                 val current = mutableStates.value[project]
                 if (current?.runId == runId) {
                     val message = e.message ?: e::class.java.simpleName
-                    update(project, current.copy(running = false, stage = "Ошибка команды", error = message))
-                    persistHistory("failed", "Ошибка команды", error = message)
+                    val failedAgent = current.streamingAgent.ifBlank { events.lastOrNull()?.agent ?: "Система" }
+                    events += AgentRunEvent(failedAgent, "Ошибка: $message")
+                    val timeout = message.contains("timeout", ignoreCase = true) ||
+                        message.contains("timed out", ignoreCase = true) ||
+                        e is java.net.SocketTimeoutException
+                    val stage = if (timeout) "Таймаут запроса агента" else "Ошибка команды"
+                    update(project, current.copy(
+                        running = false,
+                        stage = stage,
+                        error = message,
+                        events = events.toList(),
+                        streamingAgent = "",
+                        streamingText = ""
+                    ))
+                    persistHistory("failed", stage, error = message)
                 }
             } finally {
                 val currentJob = currentCoroutineContext()[Job]
