@@ -82,8 +82,8 @@ object AgentTeamRunner {
 
     @Synchronized
     fun start(prefs: SharedPreferences, project: String, fileStore: ProjectFileStore, task: String, profiles: List<AgentProfile>,
-        fallbackProvider: String, fallbackEndpoint: String, fallbackModel: String, fallbackKey: String) {
-        if (task.isBlank()) return
+        fallbackProvider: String, fallbackEndpoint: String, fallbackModel: String, fallbackKey: String): String {
+        if (task.isBlank()) return ""
         activeJobs[project]?.cancel()
         val runId = java.util.UUID.randomUUID().toString()
         update(project, AgentRunState(running = true, project = project, task = task, stage = "Запуск команды", runId = runId))
@@ -265,6 +265,26 @@ object AgentTeamRunner {
                     if (activeJobs[project] === currentJob) activeJobs.remove(project)
                 }
             }
+        }
+        return runId
+    }
+
+    @Synchronized
+    fun markQueued(project: String, task: String, workId: String) {
+        update(project, AgentRunState(
+            running = true,
+            project = project,
+            task = task,
+            stage = "Ожидаю сеть или запускаю фоновую задачу",
+            runId = workId
+        ))
+    }
+
+    @Synchronized
+    fun failQueued(project: String, workId: String, message: String) {
+        val current = mutableStates.value[project]
+        if (current?.runId == workId) {
+            update(project, current.copy(running = false, stage = "Не удалось запустить фоновую задачу", error = message))
         }
     }
 
