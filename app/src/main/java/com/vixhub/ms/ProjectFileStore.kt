@@ -22,6 +22,8 @@ class ProjectFileStore(private val filesDir: File) {
         return child
     }
 
+    fun projectDirectory(name: String): File = safeProject(name).also { it.mkdirs() }
+
     fun ensureProject(name: String) { safeProject(name).mkdirs() }
 
     fun list(project: String, directory: String = ""): List<ProjectEntry> {
