@@ -76,6 +76,8 @@ internal object AgentTaskHistoryStore {
 
     fun upsert(root: File, project: String, entry: AgentTaskHistoryEntry) {
         val current = list(root, project).toMutableList()
+        val index = current.indexOfFirst { it.id == entry.id }
+        val previous = current.getOrNull(index)
         val safe = entry.copy(
             task = clean(entry.task, 8_000),
             status = clean(entry.status, 32),
@@ -85,9 +87,9 @@ internal object AgentTaskHistoryStore {
             events = entry.events.takeLast(MAX_EVENTS).map {
                 it.copy(agent = clean(it.agent, 80), message = clean(it.message, 500))
             },
-            updatedAt = System.currentTimeMillis()
+            createdAt = previous?.createdAt ?: entry.createdAt,
+            updatedAt = maxOf(System.currentTimeMillis(), (current.maxOfOrNull { it.updatedAt } ?: 0L) + 1L)
         )
-        val index = current.indexOfFirst { it.id == safe.id }
         if (index >= 0) current[index] = safe else current.add(safe)
         write(root, project, current.sortedByDescending { it.updatedAt }.take(MAX_ENTRIES))
     }
