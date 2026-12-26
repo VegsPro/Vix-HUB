@@ -69,6 +69,7 @@ internal object AgentTaskHistoryStore {
                     val original = change.optString("originalContent")
                     val parts = path.split('/')
                     if (path.isBlank() || path.startsWith('/') || path.length > 240 ||
+                        path.any { it.isISOControl() || it == '\\' } ||
                         parts.any { it.isBlank() || it == "." || it == ".." } ||
                         ProjectFileStore.isSensitivePath(path) ||
                         content.length > 256 * 1024 || original.length > 256 * 1024) null
@@ -118,7 +119,7 @@ internal object AgentTaskHistoryStore {
             },
             pendingChanges = entry.pendingChanges.take(40).filter {
                 it.path.isNotBlank() && !ProjectFileStore.isSensitivePath(it.path) &&
-                    it.path.length <= 240 && it.content.length <= 256 * 1024 &&
+                    it.path.none { ch -> ch.isISOControl() || ch == '\\' } && it.path.length <= 240 && it.content.length <= 256 * 1024 &&
                     it.originalContent.length <= 256 * 1024
             },
             pendingCommands = entry.pendingCommands.take(10).filter {
