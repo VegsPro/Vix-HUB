@@ -369,22 +369,34 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                     repoBusy = true
                     scope.launch {
                         runCatching {
-                            var committed = 0
-                            visibleRunState.pendingChanges.forEach { change ->
+                            val selectedFiles = visibleRunState.pendingChanges.mapNotNull { change ->
                                 val ids = acceptedHunks[change.path].orEmpty()
-                                if (ids.isNotEmpty()) {
+                                if (ids.isEmpty()) null else {
                                     require(change.baselineCaptured) { "Нет исходного снимка для ${change.path}" }
-                                    val merged = AgentDiffEngine.merge(change.originalContent,
-                                        AgentDiffEngine.diff(change.originalContent, change.content), ids)
-                                    val expectedSha = ProjectRepoStore.fileSha(prefs, projectName, change.path)
-                                    val newSha = GitHubRepoClient.commitTextFile(repoConfig.repository, repoConfig.branch,
-                                        change.path, merged, repoToken, "VixHub: update ${change.path}", expectedSha)
-                                    if (newSha.isNotBlank()) ProjectRepoStore.saveFileSha(prefs, projectName, change.path, newSha)
-                                    committed++
+                                    val merged = AgentDiffEngine.merge(
+                                        change.originalContent,
+                                        AgentDiffEngine.diff(change.originalContent, change.content),
+                                        ids
+                                    )
+                                    GitHubCommitFile(
+                                        path = change.path,
+                                        content = merged,
+                                        expectedSha = ProjectRepoStore.fileSha(prefs, projectName, change.path)
+                                    )
                                 }
                             }
-                            require(committed > 0) { "Выбери хотя бы один участок" }
-                            "Отправлено в GitHub файлов: $committed"
+                            require(selectedFiles.isNotEmpty()) { "Выбери хотя бы один участок" }
+                            val committed = GitHubRepoClient.commitTextFiles(
+                                repoConfig.repository,
+                                repoConfig.branch,
+                                selectedFiles,
+                                repoToken,
+                                "VixHub: reviewed multi-file update"
+                            )
+                            committed.fileShas.forEach { (path, sha) ->
+                                ProjectRepoStore.saveFileSha(prefs, projectName, path, sha)
+                            }
+                            "Один commit ${committed.commitSha.take(7)} · файлов: ${selectedFiles.size}"
                         }.onSuccess { repoStatus = it }.onFailure { repoStatus = "Ошибка GitHub: ${it.message}" }
                         repoBusy = false
                     }
