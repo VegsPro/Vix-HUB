@@ -21,7 +21,7 @@ private val TeamMuted = Color(0xFF929C94)
 private val TeamGreen = Color(0xFF9BCB83)
 
 @Composable
-fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: String,
+fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: ProjectFileStore, fallbackProvider: String,
     fallbackEndpoint: String, fallbackModel: String, fallbackKey: String) {
     var profiles by remember { mutableStateOf(AgentTeamStore.load(prefs, projectName)) }
     var task by remember { mutableStateOf("") }
@@ -31,6 +31,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: 
     var newAgentRole by remember { mutableStateOf("") }
     var newAgentInstructions by remember { mutableStateOf("") }
     val runState by AgentTeamRunner.state.collectAsState()
+    var applyStatus by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
         Text("PROJECT TEAM", color = TeamMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
@@ -121,6 +122,28 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fallbackProvider: 
             }
         }
         Spacer(Modifier.height(10.dp))
+        if (runState.project == projectName && runState.pendingChanges.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text("ПРЕДЛОЖЕННЫЕ ИЗМЕНЕНИЯ", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("Coder подготовил ${runState.pendingChanges.size} файл(ов). Ничего не записано без твоего подтверждения.",
+                color = TeamMuted, fontSize = 11.sp)
+            runState.pendingChanges.forEach { change ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Text(change.path, color = TeamPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(change.content.take(360).let { if (change.content.length > 360) "$it…" else it },
+                        color = TeamMuted, fontSize = 10.sp, maxLines = 5)
+                }
+                HorizontalDivider(color = Color(0xFF29312B))
+            }
+            Button(onClick = {
+                val result = runCatching {
+                    runState.pendingChanges.forEach { fileStore.write(projectName, it.path, it.content) }
+                    "Сохранено файлов: ${runState.pendingChanges.size}"
+                }
+                applyStatus = result.getOrElse { "Ошибка записи: ${it.message}" }
+            }, enabled = applyStatus.isBlank()) { Text("Подтвердить и записать файлы") }
+            if (applyStatus.isNotBlank()) Text(applyStatus, color = TeamGreen, fontSize = 11.sp)
+        }
         Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
         Text(runState.stage, color = TeamGreen, fontSize = 12.sp)
         if (runState.error.isNotBlank()) Text(runState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
