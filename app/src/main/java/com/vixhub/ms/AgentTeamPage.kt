@@ -31,6 +31,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var newAgentRole by remember { mutableStateOf("") }
     var newAgentInstructions by remember { mutableStateOf("") }
     val runState by AgentTeamRunner.state.collectAsState()
+    val visibleRunState = if (runState.project == projectName) runState else AgentRunState()
     var applyStatus by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
@@ -70,6 +71,8 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                             label = { Text("Провайдер (пусто = общий)") }, singleLine = true)
                         OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(),
                             label = { Text("Model ID (пусто = общая модель)") }, singleLine = true)
+                        OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(),
+                            label = { Text("API endpoint (пусто = общий)") }, singleLine = true)
                         OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth(),
                             label = { Text("Инструкции роли") }, minLines = 2)
                         OutlinedTextField(apiKey, { apiKey = it }, Modifier.fillMaxWidth(),
@@ -77,7 +80,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                             visualTransformation = PasswordVisualTransformation())
                         TextButton(onClick = {
                             profiles = profiles.map { if (it.id == p.id) it.copy(provider = provider.trim(),
-                                model = model.trim(), instructions = instructions) else it }
+                                model = model.trim(), endpoint = endpoint.trim(), instructions = instructions) else it }
                             AgentTeamStore.save(prefs, projectName, profiles)
                             SecretStore(prefs, agentKeyAlias(projectName, p.id)).write(apiKey.trim())
                         }) { Text("Сохранить роль") }
@@ -113,19 +116,19 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 AgentTeamStore.save(prefs, projectName, profiles)
                 AgentTeamRunner.start(prefs, projectName, task, profiles, fallbackProvider,
                     fallbackEndpoint, fallbackModel, fallbackKey)
-            }, enabled = !runState.running && projectName.isNotBlank() && task.isNotBlank()) {
+            }, enabled = !visibleRunState.running && projectName.isNotBlank() && task.isNotBlank()) {
                 Text("Запустить команду")
             }
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { AgentTeamRunner.stop() }, enabled = runState.running) {
+            OutlinedButton(onClick = { AgentTeamRunner.stop() }, enabled = visibleRunState.running) {
                 Text("Остановить")
             }
         }
         Spacer(Modifier.height(10.dp))
-        if (runState.project == projectName && runState.pendingChanges.isNotEmpty()) {
+        if (visibleRunState.pendingChanges.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             Text("ПРЕДЛОЖЕННЫЕ ИЗМЕНЕНИЯ", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("Coder подготовил ${runState.pendingChanges.size} файл(ов). Ничего не записано без твоего подтверждения.",
+            Text("Coder подготовил ${visibleRunState.pendingChanges.size} файл(ов). Ничего не записано без твоего подтверждения.",
                 color = TeamMuted, fontSize = 11.sp)
             runState.pendingChanges.forEach { change ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
@@ -145,16 +148,16 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             if (applyStatus.isNotBlank()) Text(applyStatus, color = TeamGreen, fontSize = 11.sp)
         }
         Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
-        Text(runState.stage, color = TeamGreen, fontSize = 12.sp)
-        if (runState.error.isNotBlank()) Text(runState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
+        Text(visibleRunState.stage, color = TeamGreen, fontSize = 12.sp)
+        if (visibleRunState.error.isNotBlank()) Text(runState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
-            items(runState.events) { event ->
+            items(visibleRunState.events) { event ->
                 Column(Modifier.padding(vertical = 4.dp)) {
                     Text(event.agent, color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text(event.message, color = TeamMuted, fontSize = 11.sp)
                 }
             }
-            if (runState.result.isNotBlank()) item {
+            if (visibleRunState.result.isNotBlank()) item {
                 Spacer(Modifier.height(8.dp))
                 Text("ИТОГ BOSS", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text(runState.result, color = TeamPaper, fontSize = 12.sp)
