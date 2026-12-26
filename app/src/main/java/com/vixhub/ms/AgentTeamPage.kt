@@ -221,7 +221,10 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                             val selected = visibleRunState.pendingChanges.filter { it.path in approvedPaths }
                             require(selected.isNotEmpty()) { "Выбери хотя бы один файл" }
                             selected.forEach { change ->
-                                GitHubRepoClient.commitTextFile(repoConfig.repository, repoConfig.branch, change.path, change.content, repoToken, "VixHub: update ${change.path}")
+                                val expectedSha = ProjectRepoStore.fileSha(prefs, projectName, change.path)
+                                val newSha = GitHubRepoClient.commitTextFile(repoConfig.repository, repoConfig.branch,
+                                    change.path, change.content, repoToken, "VixHub: update ${change.path}", expectedSha)
+                                if (newSha.isNotBlank()) ProjectRepoStore.saveFileSha(prefs, projectName, change.path, newSha)
                             }
                             "Отправлено в GitHub: ${selected.size} файл(ов)"
                         }.onSuccess { repoStatus = it }.onFailure { repoStatus = "Ошибка GitHub: ${it.message}" }
@@ -303,6 +306,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                                 runCatching {
                                     val content = GitHubRepoClient.readTextFile(repoConfig.repository, repoConfig.branch, entry.path, repoToken)
                                     fileStore.write(projectName, entry.path, content)
+                                    if (entry.sha.isNotBlank()) ProjectRepoStore.saveFileSha(prefs, projectName, entry.path, entry.sha)
                                     saved++
                                 }
                             }
