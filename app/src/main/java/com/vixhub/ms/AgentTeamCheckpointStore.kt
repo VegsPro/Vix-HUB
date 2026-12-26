@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 internal data class AgentCheckpointOutput(
@@ -72,9 +74,16 @@ internal object AgentTeamCheckpointStore {
             stream.write(json.toString().toByteArray(Charsets.UTF_8))
             stream.fd.sync()
         }
-        if (!temp.renameTo(target)) {
+        runCatching {
+            Files.move(
+                temp.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        }.getOrElse {
             temp.delete()
-            throw IllegalStateException("Не удалось сохранить контрольную точку задачи.")
+            throw IllegalStateException("Не удалось сохранить контрольную точку задачи.", it)
         }
     }
 
