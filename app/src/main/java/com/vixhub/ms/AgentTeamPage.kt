@@ -41,6 +41,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var applyStatus by remember(projectName) { mutableStateOf("") }
     var rollbackRecords by remember(projectName) { mutableStateOf(fileStore.rollbackRecords(projectName)) }
     var rollbackStatus by remember(projectName) { mutableStateOf("") }
+    var rollbackToConfirm by remember { mutableStateOf<ProjectRollbackRecord?>(null) }
     var repoConfig by remember(projectName) { mutableStateOf(ProjectRepoStore.load(prefs, projectName)) }
     var repoToken by remember(projectName) { mutableStateOf(SecretStore(prefs, ProjectRepoStore.tokenAlias(projectName)).read()) }
     var repoTokenInput by remember(projectName) { mutableStateOf("") }
@@ -305,13 +306,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                         Text(java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
                             .format(java.util.Date(record.createdAt)), color = TeamMuted, fontSize = 9.sp)
                     }
-                    TextButton(onClick = {
-                        runCatching { fileStore.rollback(projectName, record.id) }
-                            .onSuccess {
-                                rollbackRecords = fileStore.rollbackRecords(projectName)
-                                rollbackStatus = "Восстановлена версия: ${record.path}"
-                            }.onFailure { rollbackStatus = "Ошибка отката: ${it.message}" }
-                    }) { Text("Откатить") }
+                    TextButton(onClick = { rollbackToConfirm = record }) { Text("Откатить") }
                 }
             }
             if (rollbackStatus.isNotBlank()) Text(rollbackStatus, color = TeamGreen, fontSize = 10.sp)
@@ -404,6 +399,24 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 }) { Text("Добавить") }
             },
             dismissButton = { TextButton(onClick = { showAddAgent = false }) { Text("Отмена") } }
+        )
+    }
+    rollbackToConfirm?.let { record ->
+        AlertDialog(
+            onDismissRequest = { rollbackToConfirm = null },
+            title = { Text("Подтвердить откат?") },
+            text = { Text("Файл ${record.path} будет восстановлен из сохранённой копии. Текущая версия будет заменена.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    rollbackToConfirm = null
+                    runCatching { fileStore.rollback(projectName, record.id) }
+                        .onSuccess {
+                            rollbackRecords = fileStore.rollbackRecords(projectName)
+                            rollbackStatus = "Восстановлена версия: ${record.path}"
+                        }.onFailure { rollbackStatus = "Ошибка отката: ${it.message}" }
+                }) { Text("Восстановить") }
+            },
+            dismissButton = { TextButton(onClick = { rollbackToConfirm = null }) { Text("Отмена") } }
         )
     }
     if (showTerminalConfirm) {
