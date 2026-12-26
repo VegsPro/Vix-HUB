@@ -126,7 +126,7 @@ private fun VixHubApp(store: android.content.SharedPreferences) {
             },
                 model, { model = it; store.edit().putString("model", it).apply() },
                 endpoint, { endpoint = it; store.edit().putString("endpoint", it).apply() },
-                apiKey, { apiKey = it }, onSaveKey = { keyStore.write(apiKey); apiKey = "" })
+                apiKey, { apiKey = it }, onSaveKey = { keyStore.write(apiKey); apiKey = "" }, savedApiKey = keyStore.read())
         }
     }
 
@@ -426,7 +426,8 @@ private fun ChatPage(prompt: String, onPrompt: (String) -> Unit, answer: String,
 
 @Composable
 private fun SettingsPage(provider: String, onProvider: (String) -> Unit, model: String, onModel: (String) -> Unit,
-                         endpoint: String, onEndpoint: (String) -> Unit, apiKey: String, onApiKey: (String) -> Unit, onSaveKey: () -> Unit) {
+                         endpoint: String, onEndpoint: (String) -> Unit, apiKey: String, onApiKey: (String) -> Unit,
+                         onSaveKey: () -> Unit, savedApiKey: String) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("CONFIGURATION", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(10.dp))
