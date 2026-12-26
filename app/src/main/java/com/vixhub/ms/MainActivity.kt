@@ -428,6 +428,11 @@ private fun ChatPage(prompt: String, onPrompt: (String) -> Unit, answer: String,
 private fun SettingsPage(provider: String, onProvider: (String) -> Unit, model: String, onModel: (String) -> Unit,
                          endpoint: String, onEndpoint: (String) -> Unit, apiKey: String, onApiKey: (String) -> Unit,
                          onSaveKey: () -> Unit, savedApiKey: String) {
+    var discoveredModels by remember(provider, endpoint) { mutableStateOf(emptyList<String>()) }
+    var modelListBusy by remember { mutableStateOf(false) }
+    var modelListStatus by remember { mutableStateOf("") }
+    var modelMenuExpanded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("CONFIGURATION", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(10.dp))
@@ -448,6 +453,47 @@ private fun SettingsPage(provider: String, onProvider: (String) -> Unit, model: 
         OutlinedTextField(endpoint, onEndpoint, Modifier.fillMaxWidth(), label = { Text("API base URL") }, singleLine = true)
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(model, onModel, Modifier.fillMaxWidth(), label = { Text("Model ID") }, singleLine = true)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = {
+                modelListBusy = true
+                modelListStatus = "Запрашиваю список моделей…"
+                scope.launch {
+                    runCatching { AiGateway.listModels(provider, endpoint, apiKey.ifBlank { savedApiKey }) }
+                        .onSuccess {
+                            discoveredModels = it
+                            modelListStatus = if (it.isEmpty()) "Провайдер не вернул доступных моделей."
+                                else "Найдено моделей: ${it.size}"
+                        }
+                        .onFailure {
+                            modelListStatus = "Не удалось получить модели: " + (it.message ?: "ошибка")
+                            discoveredModels = emptyList()
+                        }
+                    modelListBusy = false
+                }
+            }, enabled = !modelListBusy) {
+                Text(if (modelListBusy) "Загрузка…" else "Загрузить модели")
+            }
+            if (discoveredModels.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Box {
+                    TextButton(onClick = { modelMenuExpanded = true }) {
+                        Text("Список (${discoveredModels.size})")
+                        Icon(Icons.Default.ArrowDropDown, null)
+                    }
+                    DropdownMenu(expanded = modelMenuExpanded, onDismissRequest = { modelMenuExpanded = false }) {
+                        discoveredModels.take(60).forEach { modelId ->
+                            DropdownMenuItem(
+                                text = { Text(modelId, maxLines = 1) },
+                                onClick = { onModel(modelId); modelMenuExpanded = false }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (modelListStatus.isNotBlank()) {
+            Text(modelListStatus, color = if (modelListStatus.startsWith("Не удалось")) Color(0xFFE59B8D) else Muted, fontSize = 11.sp)
+        }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(apiKey, onApiKey, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true)
         Spacer(Modifier.height(8.dp))
