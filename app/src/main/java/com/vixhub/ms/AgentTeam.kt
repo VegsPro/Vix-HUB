@@ -380,7 +380,7 @@ object AgentTeamRunner {
     }
 
     @Synchronized
-    fun failRun(project: String, expectedRunId: String, message: String) {
+    fun failRun(project: String, expectedRunId: String, message: String, historyRoot: java.io.File? = null) {
         val current = mutableStates.value[project]
         if (current?.runId != expectedRunId) return
         activeJobs.remove(project)?.cancel()
@@ -391,6 +391,12 @@ object AgentTeamRunner {
             streamingAgent = "",
             streamingText = ""
         ))
+        historyRoot?.let { root ->
+            AgentTaskHistoryStore.upsert(root, project, AgentTaskHistoryEntry(
+                id = expectedRunId, task = current.task, status = "failed",
+                stage = "Ошибка фоновой задачи", error = message
+            ))
+        }
     }
 
     @Synchronized
