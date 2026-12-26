@@ -63,7 +63,7 @@ data class AgentRunEvent(val agent: String, val message: String, val timestamp: 
 data class AgentRunState(
     val running: Boolean = false, val project: String = "", val task: String = "",
     val stage: String = "Ожидание задачи", val events: List<AgentRunEvent> = emptyList(),
-    val result: String = "", val error: String = "",
+    val result: String = "", val error: String = "",\n    val streamingAgent: String = "", val streamingText: String = "",
     val pendingChanges: List<AgentFileChange> = emptyList(),
     val pendingCommands: List<AgentCommandProposal> = emptyList(), val runId: String = ""
 )
@@ -109,8 +109,28 @@ object AgentTeamRunner {
                     Не запускай команды и не утверждай, что они выполнены. Максимум 10 предложений.
                 """.trimIndent() else ""
                 val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}\n\nДолговременная память проекта:\n$projectMemory\n\nКонтекст локального проекта:\n$workspaceContext" + codingContract + "\n\n$input"
-                return AiGateway.chat(p.provider.ifBlank { fallbackProvider },
-                    p.endpoint.ifBlank { fallbackEndpoint }, model, key, prompt)
+                val streamed = StringBuilder()
+                return try {
+                    AiGateway.chat(
+                        p.provider.ifBlank { fallbackProvider },
+                        p.endpoint.ifBlank { fallbackEndpoint },
+                        model,
+                        key,
+                        prompt
+                    ) { chunk ->
+                        streamed.append(chunk)
+                        if (streamed.length > 12_000) streamed.delete(0, streamed.length - 12_000)
+                        val current = mutableStates.value[project]
+                        if (current?.runId == runId) {
+                            update(project, current.copy(streamingAgent = p.name, streamingText = streamed.toString()))
+                        }
+                    }
+                } finally {
+                    val current = mutableStates.value[project]
+                    if (current?.runId == runId && current.streamingAgent == p.name) {
+                        update(project, current.copy(streamingAgent = "", streamingText = ""))
+                    }
+                }
             }
             try {
                 val boss = profiles.firstOrNull { it.id == "boss" && it.enabled }
