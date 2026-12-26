@@ -96,19 +96,20 @@ object GitHubRepoClient {
         val repo = validateRepo(fullName)
         require(branch.isNotBlank()) { "Укажи ветку репозитория" }
         val json = request("https://api.github.com/repos/$repo/git/trees/${enc(branch)}?recursive=1", token)
+        require(!json.optBoolean("truncated")) { "GitHub вернул неполное дерево репозитория. Сузь проект или выбери другую ветку." }
         val entries = json.optJSONArray("tree") ?: org.json.JSONArray()
         return (0 until entries.length()).mapNotNull { index ->
             val item = entries.optJSONObject(index) ?: return@mapNotNull null
             if (item.optString("type") != "blob") return@mapNotNull null
             val path = item.optString("path")
-            if (path.isBlank() || path.startsWith("/") || path.split('/').any { it == ".." }) return@mapNotNull null
+            if (path.isBlank() || path.startsWith("/") || path.split('/').any { it.isBlank() || it == "." || it == ".." }) return@mapNotNull null
             GitHubTreeEntry(path, item.optLong("size"), item.optString("sha"))
         }
     }
 
     suspend fun readTextFile(fullName: String, branch: String, path: String, token: String): String {
         val repo = validateRepo(fullName)
-        require(path.isNotBlank() && !path.startsWith("/") && path.split('/').none { it == ".." }) {
+        require(path.isNotBlank() && !path.startsWith("/") && path.split('/').none { it.isBlank() || it == "." || it == ".." }) {
             "Некорректный путь файла"
         }
         val encodedPath = path.split('/').joinToString("/") { enc(it) }
@@ -130,6 +131,8 @@ object GitHubRepoClient {
         message: String
     ): String {
         require(token.isNotBlank()) { "Для записи в GitHub нужен Personal Access Token" }
+        require(branch.isNotBlank()) { "Укажи ветку репозитория" }
+        require(path.isNotBlank() && !path.startsWith("/") && path.split('/').none { it.isBlank() || it == "." || it == ".." }) { "Некорректный путь файла" }
         require(content.toByteArray(Charsets.UTF_8).size <= 256 * 1024) { "Файл больше 256 КБ" }
         val repo = validateRepo(fullName)
         val encodedPath = path.split('/').joinToString("/") { enc(it) }
@@ -145,11 +148,18 @@ object GitHubRepoClient {
     }
 
     fun isTextCandidate(path: String): Boolean {
+        val lower = path.lowercase()
+        val name = path.substringAfterLast('/')
+        if (lower.split('/').any { it in setOf(".git", "build", "node_modules", ".gradle") }) return false
+        if (name in setOf("local.properties", "keystore.properties") ||
+            lower.endsWith(".keystore") || lower.endsWith(".jks") || lower.endsWith(".pem") ||
+            lower.endsWith(".p12") || lower.endsWith(".pfx") || name.startsWith(".env") ||
+            lower.contains("secret") || lower.contains("credential")) return false
         val ext = path.substringAfterLast('.', "").lowercase()
         return ext in setOf(
             "kt", "kts", "java", "xml", "json", "md", "txt", "yml", "yaml", "gradle",
             "properties", "toml", "js", "ts", "tsx", "jsx", "css", "html", "py", "sh",
             "sql", "csv", "svg", "pro", "gitignore"
-        ) || path.substringAfterLast('/') in setOf("Dockerfile", "Makefile", ".gitignore")
+        ) || name in setOf("Dockerfile", "Makefile", ".gitignore")
     }
 }
