@@ -180,11 +180,20 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                         if (item.result.isNotBlank()) Text(item.result, color = TeamPaper, fontSize = 10.sp, maxLines = 12)
                         if (item.error.isNotBlank()) Text(item.error, color = Color(0xFFE59B8D), fontSize = 10.sp)
                         Text(item.stage, color = TeamMuted, fontSize = 9.sp)
-                        TextButton(onClick = {
-                            AgentTaskHistoryStore.remove(context.filesDir, projectName, item.id)
-                            historyEntries = AgentTaskHistoryStore.list(context.filesDir, projectName)
-                            selectedHistoryId = null
-                        }) { Text("Удалить запись") }
+                        if (item.pendingChanges.isNotEmpty()) {
+                            Text("Сохранено предложений файлов: ${item.pendingChanges.size}", color = TeamGreen, fontSize = 9.sp)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = { AgentTeamRunner.restoreHistory(projectName, item) },
+                                enabled = !taskIsRunning
+                            ) { Text("Восстановить в рабочую область") }
+                            TextButton(onClick = {
+                                AgentTaskHistoryStore.remove(context.filesDir, projectName, item.id)
+                                historyEntries = AgentTaskHistoryStore.list(context.filesDir, projectName)
+                                selectedHistoryId = null
+                            }) { Text("Удалить") }
+                        }
                     }
                 }
             }
