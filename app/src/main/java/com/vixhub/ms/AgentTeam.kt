@@ -51,11 +51,13 @@ object AgentTeamStore {
     }
 }
 
-data class AgentFileChange(val path: String, val content: String)\ndata class AgentRunEvent(val agent: String, val message: String, val timestamp: Long = System.currentTimeMillis())
+data class AgentFileChange(val path: String, val content: String)
+data class AgentRunEvent(val agent: String, val message: String, val timestamp: Long = System.currentTimeMillis())
 data class AgentRunState(
     val running: Boolean = false, val project: String = "", val task: String = "",
     val stage: String = "Ожидание задачи", val events: List<AgentRunEvent> = emptyList(),
-    val result: String = "", val error: String = ""
+    val result: String = "", val error: String = "",
+    val pendingChanges: List<AgentFileChange> = emptyList()
 )
 
 object AgentTeamRunner {
@@ -80,7 +82,8 @@ object AgentTeamRunner {
                 val model = p.model.ifBlank { fallbackModel }
                 require(model.isNotBlank()) { "Укажи модель для ${p.name} или общую модель в настройках." }
                 val key = SecretStore(prefs, agentKeyAlias(project, p.id)).read().ifBlank { fallbackKey }
-                val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}\n\n$input"
+                val codingContract = if (p.id == "coder") " Если задача требует изменения файлов, в конце верни блок VIXHUB_FILES_JSON и валидный JSON вида {\\"files\\":[{\\"path\\":\\"relative/path\\",\\"content\\":\\"полное содержимое\\\"}]}. Не используй абсолютные пути, ../ или секреты. Если изменений нет, верни {\\"files\\":[]}." else ""
+                val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}" + codingContract + "\n\n$input"
                 return AiGateway.chat(p.provider.ifBlank { fallbackProvider },
                     p.endpoint.ifBlank { fallbackEndpoint }, model, key, prompt)
             }
@@ -92,13 +95,15 @@ object AgentTeamRunner {
                 log(boss.name, "Формирую план задачи…")
                 val plan = ask(boss, "Проект: $project\nЗадача пользователя:\n$task\n\nСоставь план и сформулируй ожидаемый результат для каждого специалиста. Не утверждай, что можешь напрямую менять файлы или запускать тесты.")
                 log(boss.name, "План готов. Передаю работу специалистам.")
-                val outputs = mutableListOf<Pair<AgentProfile, String>>()\n                var proposedChanges = emptyList<AgentFileChange>()
+                val outputs = mutableListOf<Pair<AgentProfile, String>>()
+                var proposedChanges = emptyList<AgentFileChange>()
                 specialists.forEach { specialist ->
                     currentCoroutineContext().ensureActive()
                     log(specialist.name, "Работаю над своей частью…")
                     val previous = outputs.joinToString("\n\n") { (agent, output) -> "Результат ${agent.name}:\n$output" }
                     val result = ask(specialist, "Проект: $project\nЗадача:\n$task\n\nПлан Boss:\n$plan\n\nРезультаты коллег:\n$previous\n\nВыполни свою часть. Явно укажи допущения.")
                     outputs += specialist to result
+                    if (specialist.id == "coder") proposedChanges = parseFileChanges(result)
                     log(specialist.name, "Результат передан Boss.")
                 }
                 log(boss.name, "Проверяю результаты и собираю общий ответ…")
