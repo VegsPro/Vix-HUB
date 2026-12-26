@@ -33,8 +33,14 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     var newAgentInstructions by remember { mutableStateOf("") }
     val runStates by AgentTeamRunner.states.collectAsState()
     val visibleRunState = runStates[projectName] ?: AgentRunState(project = projectName)
-    var approvedPaths by remember(visibleRunState.runId, visibleRunState.pendingChanges) { mutableStateOf(visibleRunState.pendingChanges.map { it.path }.toSet()) }
+    var acceptedHunks by remember(visibleRunState.runId, visibleRunState.pendingChanges) {
+        mutableStateOf(visibleRunState.pendingChanges.associate { change ->
+            change.path to runCatching { AgentDiffEngine.diff(change.originalContent, change.content).map { it.id }.toSet() }.getOrDefault(emptySet())
+        })
+    }
     var applyStatus by remember(projectName) { mutableStateOf("") }
+    var rollbackRecords by remember(projectName) { mutableStateOf(fileStore.rollbackRecords(projectName)) }
+    var rollbackStatus by remember(projectName) { mutableStateOf("") }
     var repoConfig by remember(projectName) { mutableStateOf(ProjectRepoStore.load(prefs, projectName)) }
     var repoToken by remember(projectName) { mutableStateOf(SecretStore(prefs, ProjectRepoStore.tokenAlias(projectName)).read()) }
     var repoTokenInput by remember(projectName) { mutableStateOf("") }
@@ -185,61 +191,130 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         if (visibleRunState.pendingChanges.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             Text("ПРЕДЛОЖЕННЫЕ ИЗМЕНЕНИЯ", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("Выбери файлы, которые нужно записать. Непомеченные останутся без изменений.",
+            Text("Каждый участок diff можно принять или отклонить отдельно. Перед записью VixHub проверит, что исходный файл не изменился.",
                 color = TeamMuted, fontSize = 11.sp)
             visibleRunState.pendingChanges.forEach { change ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                    val existingFile = runCatching { fileStore.exists(projectName, change.path) }.getOrDefault(false)
-                    val previousContent = if (existingFile) runCatching { fileStore.read(projectName, change.path) }.getOrNull() else null
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = change.path in approvedPaths, onCheckedChange = { checked ->
-                            approvedPaths = if (checked) approvedPaths + change.path else approvedPaths - change.path
-                        })
-                        Text(change.path, color = TeamPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                val hunks = remember(change.path, change.originalContent, change.content) {
+                    runCatching { AgentDiffEngine.diff(change.originalContent, change.content) }.getOrDefault(emptyList())
+                }
+                Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                    Text(change.path, color = TeamPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        when {
+                            !change.baselineCaptured -> "НЕТ СНИМКА ИСХОДНОГО ФАЙЛА. Применение заблокировано."
+                            !change.existedAtProposal -> "НОВЫЙ ФАЙЛ"
+                            else -> "ИЗМЕНЕНИЕ СУЩЕСТВУЮЩЕГО ФАЙЛА"
+                        },
+                        color = if (change.baselineCaptured) TeamGreen else Color(0xFFE59B8D),
+                        fontSize = 9.sp, fontWeight = FontWeight.Bold
+                    )
+                    if (change.baselineCaptured && hunks.isNotEmpty()) {
+                        hunks.forEach { hunk ->
+                            val selected = hunk.id in acceptedHunks[change.path].orEmpty()
+                            Column(Modifier.fillMaxWidth().padding(top = 7.dp)
+                                .background(Color(0xFF171D19), RoundedCornerShape(7.dp)).padding(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = selected, onCheckedChange = { checked ->
+                                        val current = acceptedHunks[change.path].orEmpty()
+                                        acceptedHunks = acceptedHunks + (change.path to
+                                            if (checked) current + hunk.id else current - hunk.id)
+                                    })
+                                    Text("Участок ${hunk.id + 1} · строки ${hunk.originalStart + 1}-${hunk.originalEnd}",
+                                        color = TeamPaper, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.weight(1f))
+                                    Text(if (selected) "ПРИНЯТЬ" else "ОТКЛОНЁН",
+                                        color = if (selected) TeamGreen else TeamMuted, fontSize = 8.sp)
+                                }
+                                hunk.originalLines.forEach { line ->
+                                    Text("− $line", color = Color(0xFFE59B8D), fontSize = 10.sp,
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                                }
+                                hunk.proposedLines.forEach { line ->
+                                    Text("+ $line", color = TeamGreen, fontSize = 10.sp,
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                                }
+                            }
+                        }
+                    } else if (change.baselineCaptured) {
+                        Text("Изменений не найдено.", color = TeamMuted, fontSize = 10.sp)
                     }
-                    Text(if (!existingFile) "НОВЫЙ ФАЙЛ" else "ИЗМЕНЕНИЕ СУЩЕСТВУЮЩЕГО ФАЙЛА",
-                        color = TeamGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    if (previousContent != null) {
-                        Text("Было: " + previousContent.take(180).let { if (previousContent.length > 180) "$it…" else it },
-                            color = TeamMuted, fontSize = 10.sp, maxLines = 3)
-                    } else if (existingFile) {
-                        Text("Предыдущая версия слишком большая или недоступна для предпросмотра.",
-                            color = TeamMuted, fontSize = 10.sp)
-                    }
-                    Text("Будет: " + change.content.take(180).let { if (change.content.length > 180) "$it…" else it },
-                        color = TeamPaper, fontSize = 10.sp, maxLines = 3)
                 }
                 HorizontalDivider(color = Color(0xFF29312B))
             }
             Button(onClick = {
                 val result = runCatching {
-                    visibleRunState.pendingChanges.filter { it.path in approvedPaths }.forEach { fileStore.write(projectName, it.path, it.content) }
-                    "Сохранено файлов: ${visibleRunState.pendingChanges.count { it.path in approvedPaths }}"
+                    var saved = 0
+                    visibleRunState.pendingChanges.forEach { change ->
+                        val ids = acceptedHunks[change.path].orEmpty()
+                        if (ids.isNotEmpty()) {
+                            require(change.baselineCaptured) { "Нет исходного снимка для ${change.path}" }
+                            val hunks = AgentDiffEngine.diff(change.originalContent, change.content)
+                            val merged = AgentDiffEngine.merge(change.originalContent, hunks, ids)
+                            fileStore.applyWithRollback(projectName, change.path, change.originalContent,
+                                change.existedAtProposal, merged)
+                            saved++
+                        }
+                    }
+                    require(saved > 0) { "Не выбрано ни одного участка для применения" }
+                    rollbackRecords = fileStore.rollbackRecords(projectName)
+                    "Применено файлов: $saved. Созданы точки отката."
                 }
-                applyStatus = result.getOrElse { "Ошибка записи: ${it.message}" }
-            }, enabled = approvedPaths.isNotEmpty() && !applyStatus.startsWith("Сохранено")) { Text("Записать выбранные файлы") }
-            if (applyStatus.isNotBlank()) Text(applyStatus, color = TeamGreen, fontSize = 11.sp)
+                applyStatus = result.getOrElse { "Ошибка применения: ${it.message}" }
+            }, enabled = visibleRunState.pendingChanges.any { acceptedHunks[it.path].orEmpty().isNotEmpty() } &&
+                visibleRunState.pendingChanges.all { acceptedHunks[it.path].orEmpty().isEmpty() || it.baselineCaptured } &&
+                !applyStatus.startsWith("Применено")) {
+                Text("Применить выбранные участки")
+            }
+            if (applyStatus.isNotBlank()) Text(applyStatus, color = if (applyStatus.startsWith("Ошибка")) Color(0xFFE59B8D) else TeamGreen, fontSize = 11.sp)
             if (repoConfig.repository.isNotBlank()) {
                 OutlinedButton(onClick = {
                     repoBusy = true
                     scope.launch {
                         runCatching {
-                            val selected = visibleRunState.pendingChanges.filter { it.path in approvedPaths }
-                            require(selected.isNotEmpty()) { "Выбери хотя бы один файл" }
-                            selected.forEach { change ->
-                                val expectedSha = ProjectRepoStore.fileSha(prefs, projectName, change.path)
-                                val newSha = GitHubRepoClient.commitTextFile(repoConfig.repository, repoConfig.branch,
-                                    change.path, change.content, repoToken, "VixHub: update ${change.path}", expectedSha)
-                                if (newSha.isNotBlank()) ProjectRepoStore.saveFileSha(prefs, projectName, change.path, newSha)
+                            var committed = 0
+                            visibleRunState.pendingChanges.forEach { change ->
+                                val ids = acceptedHunks[change.path].orEmpty()
+                                if (ids.isNotEmpty()) {
+                                    require(change.baselineCaptured) { "Нет исходного снимка для ${change.path}" }
+                                    val merged = AgentDiffEngine.merge(change.originalContent,
+                                        AgentDiffEngine.diff(change.originalContent, change.content), ids)
+                                    val expectedSha = ProjectRepoStore.fileSha(prefs, projectName, change.path)
+                                    val newSha = GitHubRepoClient.commitTextFile(repoConfig.repository, repoConfig.branch,
+                                        change.path, merged, repoToken, "VixHub: update ${change.path}", expectedSha)
+                                    if (newSha.isNotBlank()) ProjectRepoStore.saveFileSha(prefs, projectName, change.path, newSha)
+                                    committed++
+                                }
                             }
-                            "Отправлено в GitHub: ${selected.size} файл(ов)"
+                            require(committed > 0) { "Выбери хотя бы один участок" }
+                            "Отправлено в GitHub файлов: $committed"
                         }.onSuccess { repoStatus = it }.onFailure { repoStatus = "Ошибка GitHub: ${it.message}" }
                         repoBusy = false
                     }
-                }, enabled = !repoBusy && approvedPaths.isNotEmpty() && repoToken.isNotBlank()) {
-                    Text("Отправить выбранные файлы в GitHub")
+                }, enabled = !repoBusy && acceptedHunks.values.any { it.isNotEmpty() } && repoToken.isNotBlank()) {
+                    Text("Отправить принятые участки в GitHub")
                 }
             }
+        }
+        if (rollbackRecords.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("ТОЧКИ ОТКАТА", color = TeamMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            rollbackRecords.take(8).forEach { record ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(record.path, color = TeamPaper, fontSize = 10.sp)
+                        Text(java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
+                            .format(java.util.Date(record.createdAt)), color = TeamMuted, fontSize = 9.sp)
+                    }
+                    TextButton(onClick = {
+                        runCatching { fileStore.rollback(projectName, record.id) }
+                            .onSuccess {
+                                rollbackRecords = fileStore.rollbackRecords(projectName)
+                                rollbackStatus = "Восстановлена версия: ${record.path}"
+                            }.onFailure { rollbackStatus = "Ошибка отката: ${it.message}" }
+                    }) { Text("Откатить") }
+                }
+            }
+            if (rollbackStatus.isNotBlank()) Text(rollbackStatus, color = TeamGreen, fontSize = 10.sp)
         }
         Spacer(Modifier.height(12.dp))
         if (visibleRunState.pendingCommands.isNotEmpty()) {
