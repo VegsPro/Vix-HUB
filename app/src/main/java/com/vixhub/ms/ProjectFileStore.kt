@@ -38,6 +38,44 @@ class ProjectFileStore(private val filesDir: File) {
 
     fun exists(project: String, relative: String): Boolean = safeChild(project, relative).isFile
 
+    fun snapshot(project: String, maxFiles: Int = 24, maxChars: Int = 48 * 1024): String {
+        val root = safeProject(project)
+        if (!root.exists()) return "Локальный проект пока пуст."
+        val ignoredDirectories = setOf(".git", "build", "node_modules", ".gradle", ".idea", "dist", "out")
+        val allowedExtensions = setOf("kt", "kts", "java", "xml", "json", "md", "txt", "yml", "yaml",
+            "toml", "js", "ts", "tsx", "jsx", "css", "html", "py", "sh", "sql", "csv", "gradle")
+        val output = StringBuilder()
+        var count = 0
+        fun visit(folder: File, relativeFolder: String, depth: Int) {
+            if (depth > 5 || count >= maxFiles || output.length >= maxChars) return
+            folder.listFiles().orEmpty().sortedBy { it.name.lowercase() }.forEach { child ->
+                if (count >= maxFiles || output.length >= maxChars) return@forEach
+                if (child.name.startsWith(".") && child.name != ".gitignore") return@forEach
+                val relative = if (relativeFolder.isBlank()) child.name else "$relativeFolder/${child.name}"
+                if (child.isDirectory) {
+                    if (child.name !in ignoredDirectories) runCatching { visit(safeChild(project, relative), relative, depth + 1) }
+                } else {
+                    val lower = relative.lowercase()
+                    val name = child.name.lowercase()
+                    val ext = child.name.substringAfterLast('.', "").lowercase()
+                    if (name in setOf("local.properties", "keystore.properties") ||
+                        lower.contains("/secrets/") || name.startsWith(".env") ||
+                        lower.endsWith(".keystore") || lower.endsWith(".jks") || lower.endsWith(".pem") ||
+                        lower.endsWith(".p12") || lower.endsWith(".pfx") ||
+                        ext !in allowedExtensions || child.length() > 12 * 1024) return@forEach
+                    val text = runCatching { safeChild(project, relative).readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
+                    val remaining = maxChars - output.length
+                    if (remaining <= 0) return@forEach
+                    output.append("\n\n--- FILE: ").append(relative).append(" ---\n")
+                        .append(text.take(remaining.coerceAtMost(12 * 1024)))
+                    count++
+                }
+            }
+        }
+        visit(root, "", 0)
+        return output.toString().ifBlank { "Текстовые файлы проекта не найдены или исключены из контекста." }
+    }
+
     fun read(project: String, relative: String): String {
         val file = safeChild(project, relative)
         require(file.isFile) { "Файл не найден" }
