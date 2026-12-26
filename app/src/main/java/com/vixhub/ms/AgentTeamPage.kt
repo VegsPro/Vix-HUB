@@ -113,6 +113,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
+                applyStatus = ""
                 AgentTeamStore.save(prefs, projectName, profiles)
                 AgentTeamRunner.start(prefs, projectName, task, profiles, fallbackProvider,
                     fallbackEndpoint, fallbackModel, fallbackKey)
@@ -130,7 +131,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             Text("ПРЕДЛОЖЕННЫЕ ИЗМЕНЕНИЯ", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Text("Coder подготовил ${visibleRunState.pendingChanges.size} файл(ов). Ничего не записано без твоего подтверждения.",
                 color = TeamMuted, fontSize = 11.sp)
-            runState.pendingChanges.forEach { change ->
+            visibleRunState.pendingChanges.forEach { change ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                     Text(change.path, color = TeamPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Text(change.content.take(360).let { if (change.content.length > 360) "$it…" else it },
@@ -149,7 +150,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         }
         Text("ХОД РАБОТЫ", color = TeamMuted, fontSize = 10.sp)
         Text(visibleRunState.stage, color = TeamGreen, fontSize = 12.sp)
-        if (visibleRunState.error.isNotBlank()) Text(runState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
+        if (visibleRunState.error.isNotBlank()) Text(visibleRunState.error, color = Color(0xFFE59B8D), fontSize = 12.sp)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
             items(visibleRunState.events) { event ->
                 Column(Modifier.padding(vertical = 4.dp)) {
@@ -160,7 +161,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
             if (visibleRunState.result.isNotBlank()) item {
                 Spacer(Modifier.height(8.dp))
                 Text("ИТОГ BOSS", color = TeamGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Text(runState.result, color = TeamPaper, fontSize = 12.sp)
+                Text(visibleRunState.result, color = TeamPaper, fontSize = 12.sp)
             }
         }
         Text("Сейчас команда выполняет многошаговый AI-разбор. Изменение файлов и запуск терминальных тестов пока не подключены.",
