@@ -79,7 +79,7 @@ object AgentTeamRunner {
             suspend fun ask(p: AgentProfile, input: String): String {
                 val model = p.model.ifBlank { fallbackModel }
                 require(model.isNotBlank()) { "Укажи модель для ${p.name} или общую модель в настройках." }
-                val key = SecretStore(prefs, "agent_${p.id}_api_key").read().ifBlank { fallbackKey }
+                val key = SecretStore(prefs, agentKeyAlias(project, p.id)).read().ifBlank { fallbackKey }
                 val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}\n\n$input"
                 return AiGateway.chat(p.provider.ifBlank { fallbackProvider },
                     p.endpoint.ifBlank { fallbackEndpoint }, model, key, prompt)
