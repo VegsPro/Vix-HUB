@@ -141,14 +141,21 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                 color = TeamMuted, fontSize = 11.sp)
             visibleRunState.pendingChanges.forEach { change ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    val previousContent = runCatching { fileStore.read(projectName, change.path) }.getOrNull()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = change.path in approvedPaths, onCheckedChange = { checked ->
                             approvedPaths = if (checked) approvedPaths + change.path else approvedPaths - change.path
                         })
                         Text(change.path, color = TeamPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Text(change.content.take(360).let { if (change.content.length > 360) "$it…" else it },
-                        color = TeamMuted, fontSize = 10.sp, maxLines = 5)
+                    Text(if (previousContent == null) "НОВЫЙ ФАЙЛ" else "ИЗМЕНЕНИЕ СУЩЕСТВУЮЩЕГО ФАЙЛА",
+                        color = TeamGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    if (previousContent != null) {
+                        Text("Было: " + previousContent.take(180).let { if (previousContent.length > 180) "$it…" else it },
+                            color = TeamMuted, fontSize = 10.sp, maxLines = 3)
+                    }
+                    Text("Будет: " + change.content.take(180).let { if (change.content.length > 180) "$it…" else it },
+                        color = TeamPaper, fontSize = 10.sp, maxLines = 3)
                 }
                 HorizontalDivider(color = Color(0xFF29312B))
             }
