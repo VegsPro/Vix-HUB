@@ -2,6 +2,7 @@ package com.vixhub.ms
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -10,6 +11,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 object AiGateway {
     private val client = OkHttpClient.Builder()
@@ -37,20 +41,36 @@ object AiGateway {
         }
     }
 
-    private fun execute(url: String, body: JSONObject, headers: Map<String, String> = emptyMap()): JSONObject {
+    private suspend fun execute(url: String, body: JSONObject, headers: Map<String, String> = emptyMap()): JSONObject {
         val request = Request.Builder().url(url)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .header("Content-Type", "application/json")
             .apply { headers.forEach { (name, value) -> header(name, value) } }
             .build()
-        client.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) error("HTTP ${response.code}: ${raw.take(500)}")
-            return JSONObject(raw)
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    try {
+                        val json = response.use {
+                            val raw = it.body?.string().orEmpty()
+                            if (!it.isSuccessful) error("HTTP ${it.code}: ${raw.take(500)}")
+                            JSONObject(raw)
+                        }
+                        if (continuation.isActive) continuation.resume(json)
+                    } catch (e: Throwable) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    }
+                }
+            })
         }
     }
 
-    private fun openAiCompatible(baseUrl: String, model: String, apiKey: String, prompt: String): String {
+    private suspend fun openAiCompatible(baseUrl: String, model: String, apiKey: String, prompt: String): String {
         validateEndpoint(baseUrl)
         val body = JSONObject().put("model", model)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
@@ -61,7 +81,7 @@ object AiGateway {
             ?.takeIf { it.isNotBlank() } ?: "Провайдер вернул пустой ответ."
     }
 
-    private fun anthropic(baseUrl: String, model: String, apiKey: String, prompt: String): String {
+    private suspend fun anthropic(baseUrl: String, model: String, apiKey: String, prompt: String): String {
         require(apiKey.isNotBlank()) { "Для Anthropic нужен API key" }
         val root = if (baseUrl.isBlank()) "https://api.anthropic.com" else baseUrl.trimEnd('/')
         validateEndpoint(root)
@@ -73,7 +93,7 @@ object AiGateway {
             .filter { it.isNotBlank() }.joinToString("\n").ifBlank { "Anthropic вернул пустой ответ." }
     }
 
-    private fun gemini(baseUrl: String, model: String, apiKey: String, prompt: String): String {
+    private suspend fun gemini(baseUrl: String, model: String, apiKey: String, prompt: String): String {
         require(apiKey.isNotBlank()) { "Для Gemini нужен API key" }
         val root = if (baseUrl.isBlank()) "https://generativelanguage.googleapis.com" else baseUrl.trimEnd('/')
         validateEndpoint(root)
