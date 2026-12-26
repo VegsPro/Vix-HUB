@@ -17,6 +17,7 @@ internal data class AgentTeamCheckpoint(
     val project: String,
     val task: String,
     val runId: String,
+    val workId: String = "",
     val plan: String = "",
     val outputs: List<AgentCheckpointOutput> = emptyList(),
     val completedSpecialistIds: List<String> = emptyList(),
@@ -60,6 +61,7 @@ internal object AgentTeamCheckpointStore {
             .put("project", checkpoint.project)
             .put("task", checkpoint.task)
             .put("runId", checkpoint.runId)
+            .put("workId", checkpoint.workId)
             .put("plan", checkpoint.plan.take(40_000))
             .put("outputs", outputs)
             .put("completedSpecialistIds", JSONArray(checkpoint.completedSpecialistIds.distinct().take(20)))
@@ -87,7 +89,7 @@ internal object AgentTeamCheckpointStore {
         }
     }
 
-    fun load(root: File, project: String, task: String): AgentTeamCheckpoint? {
+    fun load(root: File, project: String, task: String, workId: String? = null): AgentTeamCheckpoint? {
         val target = file(root, project)
         if (!target.isFile) return null
         return runCatching {
@@ -95,6 +97,8 @@ internal object AgentTeamCheckpointStore {
             require(json.optInt("version") == VERSION)
             require(json.optString("project") == project)
             require(json.optString("task") == task)
+            val storedWorkId = json.optString("workId")
+            if (workId != null && storedWorkId != workId) return@runCatching null
             val outputsJson = json.optJSONArray("outputs") ?: JSONArray()
             val outputs = (0 until outputsJson.length()).mapNotNull { index ->
                 val item = outputsJson.optJSONObject(index) ?: return@mapNotNull null
@@ -123,6 +127,7 @@ internal object AgentTeamCheckpointStore {
                 project = project,
                 task = task,
                 runId = json.optString("runId").takeIf { it.isNotBlank() } ?: return@runCatching null,
+                workId = storedWorkId,
                 plan = json.optString("plan"),
                 outputs = outputs,
                 completedSpecialistIds = (0 until (json.optJSONArray("completedSpecialistIds")?.length() ?: 0))
