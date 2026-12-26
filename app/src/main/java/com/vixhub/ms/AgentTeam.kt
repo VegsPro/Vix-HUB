@@ -88,8 +88,11 @@ object AgentTeamRunner {
         val runId = java.util.UUID.randomUUID().toString()
         update(project, AgentRunState(running = true, project = project, task = task, stage = "Запуск команды", runId = runId))
         activeJobs[project] = appScope.launch {
-            val workspaceContext = fileStore.snapshot(project, maxFiles = 12, maxChars = 16 * 1024)
-            val projectMemory = AgentMemoryStore.context(prefs, project)
+            val workspaceContext = runCatching {
+                fileStore.snapshot(project, maxFiles = 12, maxChars = 16 * 1024)
+            }.getOrElse { "Не удалось прочитать контекст проекта: ${it.message ?: "ошибка"}" }
+            val projectMemory = runCatching { AgentMemoryStore.context(prefs, project) }
+                .getOrElse { "Не удалось загрузить память проекта." }
             val events = mutableListOf<AgentRunEvent>()
             fun log(agent: String, message: String) {
                 events += AgentRunEvent(agent, message)
