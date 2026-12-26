@@ -14,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.*
+import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -59,7 +60,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
     val context = LocalContext.current
     val runStates by AgentTeamRunner.states.collectAsState()
     val visibleRunState = runStates[projectName] ?: AgentRunState(project = projectName)
-    val workInfos by AgentTeamWorkManager.observe(context, projectName).collectAsState(initial = emptyList())
+    val workInfos by AgentTeamWorkManager.observe(context, projectName).observeAsState(initial = emptyList())
     val backgroundWorkActive = workInfos.any {
         it.state == androidx.work.WorkInfo.State.ENQUEUED ||
             it.state == androidx.work.WorkInfo.State.RUNNING ||
