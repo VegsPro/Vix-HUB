@@ -14,6 +14,8 @@ internal data class AgentTaskHistoryEntry(
     val result: String = "",
     val error: String = "",
     val events: List<AgentRunEvent> = emptyList(),
+    val pendingChanges: List<AgentFileChange> = emptyList(),
+    val pendingCommands: List<AgentCommandProposal> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -59,6 +61,31 @@ internal object AgentTaskHistoryStore {
                         event.optLong("timestamp", 0L)
                     )
                 }
+                val changeArray = item.optJSONArray("pendingChanges") ?: JSONArray()
+                val changes = (0 until minOf(changeArray.length(), 40)).mapNotNull { changeIndex ->
+                    val change = changeArray.optJSONObject(changeIndex) ?: return@mapNotNull null
+                    val path = change.optString("path")
+                    val content = change.optString("content")
+                    val original = change.optString("originalContent")
+                    val parts = path.split('/')
+                    if (path.isBlank() || path.startsWith('/') || path.length > 240 ||
+                        parts.any { it.isBlank() || it == "." || it == ".." } ||
+                        ProjectFileStore.isSensitivePath(path) ||
+                        content.length > 256 * 1024 || original.length > 256 * 1024) null
+                    else AgentFileChange(
+                        path, content, original,
+                        change.optBoolean("existedAtProposal"),
+                        change.optBoolean("baselineCaptured")
+                    )
+                }
+                val commandArray = item.optJSONArray("pendingCommands") ?: JSONArray()
+                val commands = (0 until minOf(commandArray.length(), 10)).mapNotNull { commandIndex ->
+                    val command = commandArray.optJSONObject(commandIndex) ?: return@mapNotNull null
+                    val value = command.optString("command")
+                    val purpose = command.optString("purpose")
+                    if (purpose.isBlank() || runCatching { SafeTerminalPolicy.parse(value) }.isFailure) null
+                    else AgentCommandProposal(value, clean(purpose, 240))
+                }
                 AgentTaskHistoryEntry(
                     id = id,
                     task = clean(task, 8_000),
@@ -67,6 +94,8 @@ internal object AgentTaskHistoryStore {
                     result = clean(item.optString("result"), MAX_RESULT),
                     error = clean(item.optString("error"), 1_000),
                     events = events,
+                    pendingChanges = changes,
+                    pendingCommands = commands,
                     createdAt = item.optLong("createdAt"),
                     updatedAt = item.optLong("updatedAt")
                 )
@@ -86,6 +115,14 @@ internal object AgentTaskHistoryStore {
             error = clean(entry.error, 1_000),
             events = entry.events.takeLast(MAX_EVENTS).map {
                 it.copy(agent = clean(it.agent, 80), message = clean(it.message, 500))
+            },
+            pendingChanges = entry.pendingChanges.take(40).filter {
+                it.path.isNotBlank() && !ProjectFileStore.isSensitivePath(it.path) &&
+                    it.path.length <= 240 && it.content.length <= 256 * 1024 &&
+                    it.originalContent.length <= 256 * 1024
+            },
+            pendingCommands = entry.pendingCommands.take(10).filter {
+                it.purpose.isNotBlank() && runCatching { SafeTerminalPolicy.parse(it.command) }.isSuccess
             },
             createdAt = previous?.createdAt ?: entry.createdAt,
             updatedAt = maxOf(System.currentTimeMillis(), (current.maxOfOrNull { it.updatedAt } ?: 0L) + 1L)
@@ -113,6 +150,19 @@ internal object AgentTaskHistoryStore {
                     .put("message", event.message)
                     .put("timestamp", event.timestamp))
             }
+            val changes = JSONArray()
+            entry.pendingChanges.take(40).forEach { change ->
+                changes.put(JSONObject()
+                    .put("path", change.path)
+                    .put("content", change.content)
+                    .put("originalContent", change.originalContent)
+                    .put("existedAtProposal", change.existedAtProposal)
+                    .put("baselineCaptured", change.baselineCaptured))
+            }
+            val commands = JSONArray()
+            entry.pendingCommands.take(10).forEach { command ->
+                commands.put(JSONObject().put("command", command.command).put("purpose", command.purpose))
+            }
             array.put(JSONObject()
                 .put("id", entry.id)
                 .put("task", entry.task)
@@ -121,6 +171,8 @@ internal object AgentTaskHistoryStore {
                 .put("result", entry.result)
                 .put("error", entry.error)
                 .put("events", events)
+                .put("pendingChanges", changes)
+                .put("pendingCommands", commands)
                 .put("createdAt", entry.createdAt)
                 .put("updatedAt", entry.updatedAt))
         }
