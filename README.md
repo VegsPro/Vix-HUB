@@ -15,6 +15,9 @@ VixHub is an Android AI development workspace built around local projects, confi
 - Agents receive a bounded, credential-redacted snapshot of local project files
 - Coder can return structured file proposals; each file can be reviewed and selected before writing
 - In-flight AI network requests are cancelled when a run is stopped
+- Agent tasks are queued through WorkManager with a network constraint and foreground notification
+- Agent task cancellation is connected to WorkManager; the Agents screen observes queued/running work after process recreation
+- WorkManager can restart an interrupted task after process death; stage-level checkpoints are not implemented yet, so a restarted task may repeat earlier model calls
 - Project-scoped long-term agent memory with bounded entries and credential redaction
 - Boss can return structured long-term decisions/findings; the parser validates types, limits sizes and removes the metadata block from the visible answer
 - Per-project GitHub repository and branch linking
@@ -28,6 +31,7 @@ VixHub is an Android AI development workspace built around local projects, confi
 Implemented in source does not mean verified on a physical Android device.
 
 - JVM unit tests cover diff handling, workspace path safety, credential redaction, batch apply/rollback, terminal command policy, structured agent-memory parsing and streaming event decoding for all three provider families.
+- Latest source changes compile and pass the test-only CI workflow; foreground execution and notification behavior still need physical-device verification.
 - The test-only GitHub Actions workflow runs `gradle --no-daemon testDebugUnitTest`; it does not package an APK.
 - GitHub sync/commit flows, provider requests, terminal execution and long-running agent behavior still require real-device and account-backed verification.
 - Android runtime behavior and UI navigation have not yet been fully verified on-device.
@@ -59,7 +63,7 @@ When APK builds are explicitly re-enabled, the debug APK output path is:
 ## Remaining roadmap
 
 1. Improved provider/model discovery, capability checks and live API compatibility verification.
-2. Durable background task lifecycle, recovery and notifications.
+2. Checkpointed agent-task resume, persisted task history/results and notification progress updates.
 3. Complete and verify local, Vix Cloud and self-hosted execution backends.
 4. Richer diff context, rename detection and one-commit multi-file GitHub transactions.
 5. Agent appearance/personality editor.
