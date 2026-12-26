@@ -94,11 +94,11 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
         if (showSettings) {
             LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 300.dp)) {
                 items(profiles, key = { it.id }) { p ->
-                    var model by remember(p.id, p.model) { mutableStateOf(p.model) }
-                    var provider by remember(p.id, p.provider) { mutableStateOf(p.provider) }
-                    var instructions by remember(p.id, p.instructions) { mutableStateOf(p.instructions) }
-                    var endpoint by remember(p.id, p.endpoint) { mutableStateOf(p.endpoint) }
-                    var apiKey by remember(p.id) { mutableStateOf(SecretStore(prefs, agentKeyAlias(projectName, p.id)).read()) }
+                    var model by remember(projectName, p.id, p.model) { mutableStateOf(p.model) }
+                    var provider by remember(projectName, p.id, p.provider) { mutableStateOf(p.provider) }
+                    var instructions by remember(projectName, p.id, p.instructions) { mutableStateOf(p.instructions) }
+                    var endpoint by remember(projectName, p.id, p.endpoint) { mutableStateOf(p.endpoint) }
+                    var apiKey by remember(projectName, p.id) { mutableStateOf(SecretStore(prefs, agentKeyAlias(projectName, p.id)).read()) }
                     Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
