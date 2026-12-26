@@ -88,7 +88,7 @@ fun AgentsPage(projectName: String, prefs: SharedPreferences, fileStore: Project
                     TextButton(onClick = { showSyncConfirm = true }, enabled = !repoBusy && repoConfig.repository.isNotBlank()) { Text("Загрузить файлы") }
                 }
                 if (repoStatus.isNotBlank()) Text(repoStatus, color = if (repoStatus.startsWith("Ошибка")) Color(0xFFE59B8D) else TeamMuted, fontSize = 11.sp)
-                Text("Токен хранится в Android Keystore. Для публичного чтения токен необязателен.", color = TeamMuted, fontSize = 10.sp)
+                Text("Токен хранится в Android Keystore. Для записи нужен доступ Contents: Read and write. Публичный репозиторий можно читать без токена.", color = TeamMuted, fontSize = 10.sp)
             }
         }
         if (showSettings) {
