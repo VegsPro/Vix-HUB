@@ -16,9 +16,15 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 object AiGateway {
+    // Model providers may need a long cold-start / queue time before the first token.
+    // readTimeout is the maximum idle gap between streamed bytes; callTimeout bounds the
+    // complete request. Keep these generous so slow reasoning models are not cut off at 100s.
     private val client = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS)
-        .callTimeout(100, TimeUnit.SECONDS).build()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.MINUTES)
+        .writeTimeout(2, TimeUnit.MINUTES)
+        .callTimeout(8, TimeUnit.MINUTES)
+        .build()
 
     suspend fun chat(
         provider: String,
