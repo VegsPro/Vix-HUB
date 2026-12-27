@@ -34,7 +34,7 @@ internal object AiRetryPolicy {
         return if ("http 429" in message) {
             (20_000L * attempt.coerceAtLeast(1)).coerceAtMost(60_000L)
         } else {
-            (3_000L shl (attempt - 1).coerceIn(0, 3)).coerceAtMost(24_000L)
+            (3_000L * (1L shl (attempt - 1).coerceIn(0, 3))).coerceAtMost(24_000L)
         }
     }
 }
