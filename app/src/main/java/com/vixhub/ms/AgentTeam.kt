@@ -172,28 +172,43 @@ object AgentTeamRunner {
                     Не запускай команды и не утверждай, что они выполнены. Максимум 10 предложений.
                 """.trimIndent() else ""
                 val prompt = "Ты агент VixHub. Имя: ${p.name}. Роль: ${p.role}.\nИнструкции: ${p.instructions}\n\nДолговременная память проекта:\n$projectMemory\n\nКонтекст локального проекта:\n$workspaceContext" + codingContract + "\n\n$input"
-                val streamed = StringBuilder()
-                val response = try {
-                    AiGateway.chat(
-                        p.provider.ifBlank { fallbackProvider },
-                        p.endpoint.ifBlank { fallbackEndpoint },
-                        model,
-                        key,
-                        prompt
-                    ) { chunk ->
-                        streamed.append(chunk)
-                        if (streamed.length > 12_000) streamed.delete(0, streamed.length - 12_000)
+                log(p.name, "Отправляю запрос модели $model…")
+                var response = ""
+                var lastError: Throwable? = null
+                for (attempt in 1..AiRetryPolicy.MAX_ATTEMPTS) {
+                    val streamed = StringBuilder()
+                    try {
+                        response = AiGateway.chat(
+                            p.provider.ifBlank { fallbackProvider },
+                            p.endpoint.ifBlank { fallbackEndpoint },
+                            model,
+                            key,
+                            prompt
+                        ) { chunk ->
+                            streamed.append(chunk)
+                            if (streamed.length > 12_000) streamed.delete(0, streamed.length - 12_000)
+                            val current = mutableStates.value[project]
+                            if (current?.runId == runId) {
+                                update(project, current.copy(streamingAgent = p.name, streamingText = streamed.toString()))
+                            }
+                        }
+                        lastError = null
+                        break
+                    } catch (error: Throwable) {
+                        if (error is CancellationException) throw error
+                        lastError = error
+                        if (!AiRetryPolicy.shouldRetry(error) || attempt == AiRetryPolicy.MAX_ATTEMPTS) throw error
+                        val waitMs = AiRetryPolicy.delayMillis(attempt, error)
+                        log(p.name, "Временная ошибка провайдера: ${error.message ?: error::class.java.simpleName}. Повтор ${attempt + 1}/${AiRetryPolicy.MAX_ATTEMPTS} через ${waitMs / 1000} сек.")
+                        delay(waitMs)
+                    } finally {
                         val current = mutableStates.value[project]
-                        if (current?.runId == runId) {
-                            update(project, current.copy(streamingAgent = p.name, streamingText = streamed.toString()))
+                        if (current?.runId == runId && current.streamingAgent == p.name) {
+                            update(project, current.copy(streamingAgent = "", streamingText = ""))
                         }
                     }
-                } finally {
-                    val current = mutableStates.value[project]
-                    if (current?.runId == runId && current.streamingAgent == p.name) {
-                        update(project, current.copy(streamingAgent = "", streamingText = ""))
-                    }
                 }
+                if (lastError != null && response.isBlank()) throw lastError!!
                 // Persist a short, user-visible response excerpt for the per-agent activity panel.
                 log(p.name, "Ответ модели: " + response.take(1100))
                 return response
