@@ -122,9 +122,14 @@ class AgentTeamWorker(
             if (completed.error.isNotBlank()) {
                 val message = completed.error.take(1000)
                 val retryable = listOf(
-                    "SocketTimeoutException", "timeout", "timed out",
-                    "UnknownHostException", "ConnectException", "HTTP 429", "HTTP 5"
-                ).any { message.contains(it, ignoreCase = true) }
+                    "SocketTimeoutException", "SocketException", "IOException",
+                    "timeout", "timed out", "UnknownHostException",
+                    "ConnectException", "connection abort", "software caused",
+                    "connection reset", "connection shutdown", "HTTP 408",
+                    "HTTP 425", "HTTP 429", "HTTP 5"
+                ).any { message.contains(it, ignoreCase = true) } ||
+                    completed.error.contains("java.io.IOException", ignoreCase = true) ||
+                    completed.error.contains("java.net.SocketException", ignoreCase = true)
                 if (retryable) Result.retry() else Result.failure(workDataOf("error" to message))
             } else {
                 AgentTeamCheckpointStore.clear(applicationContext.filesDir, project)
