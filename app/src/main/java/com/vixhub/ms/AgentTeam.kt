@@ -175,6 +175,7 @@ object AgentTeamRunner {
                 log(p.name, "Отправляю запрос модели $model…")
                 var response = ""
                 var lastError: Throwable? = null
+                var nonStreamingFallbackTried = false
                 for (attempt in 1..AiRetryPolicy.MAX_ATTEMPTS) {
                     val streamed = StringBuilder()
                     try {
@@ -197,7 +198,21 @@ object AgentTeamRunner {
                     } catch (error: Throwable) {
                         if (error is CancellationException) throw error
                         lastError = error
-                        if (!AiRetryPolicy.shouldRetry(error) || attempt == AiRetryPolicy.MAX_ATTEMPTS) throw error
+                        if (!AiRetryPolicy.shouldRetry(error)) throw error
+                        if (attempt == AiRetryPolicy.MAX_ATTEMPTS) {
+                            if (nonStreamingFallbackTried) throw error
+                            nonStreamingFallbackTried = true
+                            log(p.name, "Потоковое соединение оборвалось. Пробую получить полный ответ без потоковой передачи…")
+                            response = AiGateway.chat(
+                                p.provider.ifBlank { fallbackProvider },
+                                p.endpoint.ifBlank { fallbackEndpoint },
+                                model,
+                                key,
+                                prompt
+                            )
+                            lastError = null
+                            break
+                        }
                         val waitMs = AiRetryPolicy.delayMillis(attempt, error)
                         log(p.name, "Временная ошибка провайдера: ${error.message ?: error::class.java.simpleName}. Повтор ${attempt + 1}/${AiRetryPolicy.MAX_ATTEMPTS} через ${waitMs / 1000} сек.")
                         delay(waitMs)
